@@ -116,10 +116,28 @@ impl Sub for Vec3 {
 }
 
 /// An axis-aligned box. Boxes that only touch along a face do not overlap.
+///
+/// Invariant: `min <= max` on every axis. Build boxes with [`Aabb::from_corners`];
+/// deserialization normalizes the corners the same way, so a file with swapped
+/// corners still loads as a valid box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "AabbCorners")]
 pub struct Aabb {
     pub min: Vec3,
     pub max: Vec3,
+}
+
+/// The raw JSON shape of an [`Aabb`], normalized on load.
+#[derive(Deserialize)]
+struct AabbCorners {
+    min: Vec3,
+    max: Vec3,
+}
+
+impl From<AabbCorners> for Aabb {
+    fn from(corners: AabbCorners) -> Self {
+        Aabb::from_corners(corners.min, corners.max)
+    }
 }
 
 impl Aabb {
@@ -139,10 +157,14 @@ impl Aabb {
         self.max - self.min
     }
 
-    /// True when the two boxes share some volume.
+    /// True when the two boxes share some volume. A box with zero extent on any
+    /// axis has no volume, so it overlaps nothing, not even itself.
     pub fn overlaps(&self, other: &Aabb) -> bool {
         Axis::ALL.iter().all(|&axis| {
-            self.min.get(axis) < other.max.get(axis) && other.min.get(axis) < self.max.get(axis)
+            self.min.get(axis) < self.max.get(axis)
+                && other.min.get(axis) < other.max.get(axis)
+                && self.min.get(axis) < other.max.get(axis)
+                && other.min.get(axis) < self.max.get(axis)
         })
     }
 
@@ -151,6 +173,22 @@ impl Aabb {
         Axis::ALL.iter().all(|&axis| {
             self.min.get(axis) <= other.min.get(axis) && other.max.get(axis) <= self.max.get(axis)
         })
+    }
+
+    /// The smallest box that holds both boxes.
+    pub fn union(&self, other: &Aabb) -> Aabb {
+        Aabb::from_corners(
+            Vec3::new(
+                self.min.x.min(other.min.x),
+                self.min.y.min(other.min.y),
+                self.min.z.min(other.min.z),
+            ),
+            Vec3::new(
+                self.max.x.max(other.max.x),
+                self.max.y.max(other.max.y),
+                self.max.z.max(other.max.z),
+            ),
+        )
     }
 }
 
@@ -225,5 +263,60 @@ mod tests {
             "\"neg_y\""
         );
         assert_eq!(serde_json::to_string(&Axis::X).unwrap(), "\"x\"");
+    }
+
+    #[test]
+    fn boxes_separated_on_one_axis_do_not_overlap() {
+        assert!(!bx((0, 0, 0), (10, 10, 10)).overlaps(&bx((0, 0, 20), (10, 10, 30))));
+    }
+
+    #[test]
+    fn identical_and_nested_boxes() {
+        let a = bx((0, 0, 0), (10, 10, 10));
+        assert!(a.overlaps(&a));
+        assert!(a.contains(&a));
+        let inner = bx((2, 2, 2), (8, 8, 8));
+        assert!(a.overlaps(&inner) && inner.overlaps(&a));
+        assert!(a.contains(&inner));
+        assert!(!inner.contains(&a));
+    }
+
+    #[test]
+    fn zero_extent_boxes_overlap_nothing() {
+        let solid = bx((0, 0, 0), (10, 10, 10));
+        let sheet = bx((0, 0, 5), (10, 10, 5));
+        assert!(!solid.overlaps(&sheet));
+        assert!(!sheet.overlaps(&sheet));
+        assert!(solid.contains(&sheet));
+    }
+
+    #[test]
+    fn union_covers_both_boxes() {
+        let a = bx((0, 0, 0), (18, 300, 2000));
+        let b = bx((18, 0, 0), (800, 300, 18));
+        assert_eq!(a.union(&b), bx((0, 0, 0), (800, 300, 2000)));
+    }
+
+    #[test]
+    fn swapped_corners_are_normalized_on_load() {
+        let json = r#"{"min":{"x":"10","y":"0","z":"0"},"max":{"x":"0","y":"5","z":"5"}}"#;
+        let b: Aabb = serde_json::from_str(json).unwrap();
+        assert_eq!(b, bx((0, 0, 0), (10, 5, 5)));
+    }
+
+    #[test]
+    fn vec3_json_shape() {
+        let json = serde_json::to_string(&Vec3::mm(1, 2, 3)).unwrap();
+        assert_eq!(json, r#"{"x":"1","y":"2","z":"3"}"#);
+    }
+
+    #[test]
+    fn every_direction_is_consistent() {
+        for d in Direction::ALL {
+            assert_eq!(d.opposite().opposite(), d);
+            assert_eq!(d.opposite().axis(), d.axis());
+            assert_ne!(d.opposite().is_positive(), d.is_positive());
+            assert_eq!(Direction::along(d.axis(), d.is_positive()), d);
+        }
     }
 }
