@@ -1,0 +1,65 @@
+//! Parametric templates that generate parts and connections.
+
+mod carcass;
+
+pub use carcass::{BackStyle, CarcassParams, Connector, TopBottomStyle};
+
+use crate::catalog::Catalog;
+use crate::piece::{Piece, PieceId};
+use crate::units::Length;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "template", rename_all = "snake_case")]
+pub enum Template {
+    Carcass(CarcassParams),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TemplateError {
+    #[error("unknown material {0:?}")]
+    UnknownMaterial(String),
+    #[error("unknown edge band {0:?}")]
+    UnknownEdgeBand(String),
+    #[error("unknown hardware {0:?}")]
+    UnknownHardware(String),
+    #[error("hardware {id:?} is not a {expected}")]
+    WrongHardwareKind { id: String, expected: &'static str },
+    #[error("{dimension} must be at least {min} mm, got {actual} mm")]
+    TooSmall {
+        dimension: &'static str,
+        min: Length,
+        actual: Length,
+    },
+    #[error("fixed shelf {index} at {height} mm must sit between {low} and {high} mm")]
+    ShelfOutsideOpening {
+        index: usize,
+        height: Length,
+        low: Length,
+        high: Length,
+    },
+    #[error(
+        "adjustable shelf {index} requested at {requested} mm snaps to {snapped} mm, outside {low} to {high} mm"
+    )]
+    AdjustableShelfOutsideOpening {
+        index: usize,
+        requested: Length,
+        snapped: Length,
+        low: Length,
+        high: Length,
+    },
+}
+
+impl Template {
+    pub fn build(
+        &self,
+        id: PieceId,
+        name: &str,
+        catalog: &Catalog,
+    ) -> Result<Piece, TemplateError> {
+        match self {
+            Template::Carcass(params) => carcass::build(params, id, name, catalog),
+        }
+    }
+}

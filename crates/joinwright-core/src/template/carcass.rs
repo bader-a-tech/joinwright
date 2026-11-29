@@ -1,0 +1,464 @@
+//! The carcass template: two sides, a top, a bottom, an optional back and shelves.
+
+use super::TemplateError;
+use crate::catalog::{Catalog, Rules};
+use crate::connection::{Connection, ConnectionId, Joint};
+use crate::geometry::{Aabb, Axis, Direction, Vec3};
+use crate::hardware::{HardwareId, HardwareKind};
+use crate::label::label_for_index;
+use crate::material::{EdgeBandId, MaterialId};
+use crate::part::{Part, PartId, Role};
+use crate::piece::{Piece, PieceId};
+use crate::units::Length;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TopBottomStyle {
+    /// Top and bottom sit between the sides, and the sides run full height.
+    BetweenSides,
+    /// Top and bottom run full width, and the sides sit between them.
+    OverSides,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "style", rename_all = "snake_case")]
+pub enum BackStyle {
+    Open,
+    /// A thin panel that slides into grooves in the sides, top and bottom.
+    Grooved {
+        material: MaterialId,
+    },
+    /// A panel screwed over the rear edges. The box gets shallower by its thickness.
+    Applied {
+        material: MaterialId,
+        screw: HardwareId,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Connector {
+    CamDowel { cam: HardwareId, dowel: HardwareId },
+    Confirmat { screw: HardwareId },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarcassParams {
+    pub width: Length,
+    pub height: Length,
+    pub depth: Length,
+    pub material: MaterialId,
+    pub top_bottom: TopBottomStyle,
+    pub back: BackStyle,
+    pub connector: Connector,
+    #[serde(default)]
+    pub front_edge_band: Option<EdgeBandId>,
+    /// Heights of fixed shelf undersides above the floor.
+    #[serde(default)]
+    pub fixed_shelves: Vec<Length>,
+    /// Requested heights of adjustable shelf undersides. Each snaps to the nearest pin position.
+    #[serde(default)]
+    pub adjustable_shelves: Vec<Length>,
+    #[serde(default = "default_shelf_pin")]
+    pub shelf_pin: HardwareId,
+}
+
+fn default_shelf_pin() -> HardwareId {
+    HardwareId::new("shelf-pin-5")
+}
+
+/// Smallest inside width or height the template accepts.
+const MIN_OPENING: Length = Length::mm(100);
+const MIN_DEPTH: Length = Length::mm(100);
+
+enum BackLayout {
+    Open,
+    Grooved {
+        material: MaterialId,
+        thickness: Length,
+    },
+    Applied {
+        material: MaterialId,
+        thickness: Length,
+        screw: HardwareId,
+    },
+}
+
+pub(super) fn build(
+    p: &CarcassParams,
+    id: PieceId,
+    name: &str,
+    catalog: &Catalog,
+) -> Result<Piece, TemplateError> {
+    let rules = &catalog.rules;
+    let t = material_thickness(&p.material, catalog)?;
+    let joint = connector_joint(&p.connector, catalog)?;
+    if let Some(band) = &p.front_edge_band
+        && catalog.edge_band(band).is_none()
+    {
+        return Err(TemplateError::UnknownEdgeBand(band.0.clone()));
+    }
+    check_size(p, t)?;
+    let back = back_layout(&p.back, catalog)?;
+
+    let (w, h, d) = (p.width, p.height, p.depth);
+    let zero = Length::ZERO;
+    let box_depth = match &back {
+        BackLayout::Applied { thickness, .. } => d - *thickness,
+        _ => d,
+    };
+    let shelf_depth = match &back {
+        BackLayout::Grooved { thickness, .. } => {
+            d - rules.back_groove_setback - *thickness - rules.back_groove_extra_width
+        }
+        _ => box_depth,
+    };
+
+    let mut b = Builder::new(id, name, p.front_edge_band.clone());
+
+    // Sides, bottom and top.
+    let (side_z0, side_z1, panel_x0, panel_x1) = match p.top_bottom {
+        TopBottomStyle::BetweenSides => (zero, h, t, w - t),
+        TopBottomStyle::OverSides => (t, h - t, zero, w),
+    };
+    let mat = &p.material;
+    let left = b.panel(
+        Role::Side,
+        mat,
+        Vec3::new(zero, zero, side_z0),
+        Vec3::new(t, box_depth, side_z1),
+        Axis::X,
+        Some(Axis::Z),
+    );
+    let right = b.panel(
+        Role::Side,
+        mat,
+        Vec3::new(w - t, zero, side_z0),
+        Vec3::new(w, box_depth, side_z1),
+        Axis::X,
+        Some(Axis::Z),
+    );
+    let bottom = b.panel(
+        Role::Bottom,
+        mat,
+        Vec3::new(panel_x0, zero, zero),
+        Vec3::new(panel_x1, box_depth, t),
+        Axis::Z,
+        Some(Axis::X),
+    );
+    let top = b.panel(
+        Role::Top,
+        mat,
+        Vec3::new(panel_x0, zero, h - t),
+        Vec3::new(panel_x1, box_depth, h),
+        Axis::Z,
+        Some(Axis::X),
+    );
+
+    match p.top_bottom {
+        TopBottomStyle::BetweenSides => {
+            for side in [left, right] {
+                for panel in [bottom, top] {
+                    b.connect(side, panel, joint.clone());
+                }
+            }
+        }
+        TopBottomStyle::OverSides => {
+            for panel in [bottom, top] {
+                for side in [left, right] {
+                    b.connect(panel, side, joint.clone());
+                }
+            }
+        }
+    }
+
+    // Back panel.
+    match &back {
+        BackLayout::Open => {}
+        BackLayout::Grooved {
+            material,
+            thickness,
+        } => {
+            let reach = rules.back_groove_depth - rules.back_panel_clearance;
+            let y1 = d - rules.back_groove_setback;
+            let panel = b.panel(
+                Role::Back,
+                material,
+                Vec3::new(t - reach, y1 - *thickness, t - reach),
+                Vec3::new(w - t + reach, y1, h - t + reach),
+                Axis::Y,
+                None,
+            );
+            for host in [left, right, bottom, top] {
+                b.connect(host, panel, Joint::BackGroove);
+            }
+        }
+        BackLayout::Applied {
+            material,
+            thickness,
+            screw,
+        } => {
+            let panel = b.panel(
+                Role::Back,
+                material,
+                Vec3::new(zero, d - *thickness, zero),
+                Vec3::new(w, d, h),
+                Axis::Y,
+                None,
+            );
+            for host in [left, right, bottom, top] {
+                b.connect(
+                    host,
+                    panel,
+                    Joint::BackScrews {
+                        screw: screw.clone(),
+                    },
+                );
+            }
+        }
+    }
+
+    // Shelves. `low` is the top face of the bottom panel; `high` is the highest
+    // shelf underside that still leaves room for the shelf below the top.
+    let low = t;
+    let high = h - t - t;
+    for (index, &z) in p.fixed_shelves.iter().enumerate() {
+        if !(low..=high).contains(&z) {
+            return Err(TemplateError::ShelfOutsideOpening {
+                index,
+                height: z,
+                low,
+                high,
+            });
+        }
+    }
+    let mut fixed = p.fixed_shelves.clone();
+    fixed.sort();
+    for z in fixed {
+        let shelf = b.panel(
+            Role::FixedShelf,
+            mat,
+            Vec3::new(t, zero, z),
+            Vec3::new(w - t, shelf_depth, z + t),
+            Axis::Z,
+            Some(Axis::X),
+        );
+        for side in [left, right] {
+            b.connect(side, shelf, joint.clone());
+        }
+    }
+
+    if !p.adjustable_shelves.is_empty() {
+        let pin_radius = shelf_pin_radius(&p.shelf_pin, catalog)?;
+        let mut snapped = Vec::new();
+        for (index, &requested) in p.adjustable_shelves.iter().enumerate() {
+            let z = snap_to_pin_grid(requested, low, rules, pin_radius);
+            if z > high {
+                return Err(TemplateError::AdjustableShelfOutsideOpening {
+                    index,
+                    requested,
+                    snapped: z,
+                    low,
+                    high,
+                });
+            }
+            snapped.push(z);
+        }
+        snapped.sort();
+        let gap = rules.shelf_clearance;
+        let pins = Joint::ShelfPins {
+            pin: p.shelf_pin.clone(),
+        };
+        for z in snapped {
+            let shelf = b.panel(
+                Role::AdjustableShelf,
+                mat,
+                Vec3::new(t + gap, zero, z),
+                Vec3::new(w - t - gap, shelf_depth, z + t),
+                Axis::Z,
+                Some(Axis::X),
+            );
+            for side in [left, right] {
+                b.connect(side, shelf, pins.clone());
+            }
+        }
+    }
+
+    Ok(b.finish())
+}
+
+fn material_thickness(id: &MaterialId, catalog: &Catalog) -> Result<Length, TemplateError> {
+    catalog
+        .material(id)
+        .map(|m| m.thickness)
+        .ok_or_else(|| TemplateError::UnknownMaterial(id.0.clone()))
+}
+
+fn hardware_kind<'a>(
+    id: &HardwareId,
+    catalog: &'a Catalog,
+    expected: &'static str,
+) -> Result<&'a HardwareKind, TemplateError> {
+    let hardware = catalog
+        .hardware(id)
+        .ok_or_else(|| TemplateError::UnknownHardware(id.0.clone()))?;
+    if hardware.kind.name() == expected {
+        Ok(&hardware.kind)
+    } else {
+        Err(TemplateError::WrongHardwareKind {
+            id: id.0.clone(),
+            expected,
+        })
+    }
+}
+
+fn connector_joint(connector: &Connector, catalog: &Catalog) -> Result<Joint, TemplateError> {
+    match connector {
+        Connector::CamDowel { cam, dowel } => {
+            hardware_kind(cam, catalog, "cam_lock")?;
+            hardware_kind(dowel, catalog, "dowel")?;
+            Ok(Joint::CamDowel {
+                cam: cam.clone(),
+                dowel: dowel.clone(),
+            })
+        }
+        Connector::Confirmat { screw } => {
+            hardware_kind(screw, catalog, "confirmat")?;
+            Ok(Joint::Confirmat {
+                screw: screw.clone(),
+            })
+        }
+    }
+}
+
+fn back_layout(back: &BackStyle, catalog: &Catalog) -> Result<BackLayout, TemplateError> {
+    Ok(match back {
+        BackStyle::Open => BackLayout::Open,
+        BackStyle::Grooved { material } => BackLayout::Grooved {
+            material: material.clone(),
+            thickness: material_thickness(material, catalog)?,
+        },
+        BackStyle::Applied { material, screw } => {
+            hardware_kind(screw, catalog, "screw")?;
+            BackLayout::Applied {
+                material: material.clone(),
+                thickness: material_thickness(material, catalog)?,
+                screw: screw.clone(),
+            }
+        }
+    })
+}
+
+fn check_size(p: &CarcassParams, t: Length) -> Result<(), TemplateError> {
+    let min = t * 2 + MIN_OPENING;
+    for (dimension, actual) in [("width", p.width), ("height", p.height)] {
+        if actual < min {
+            return Err(TemplateError::TooSmall {
+                dimension,
+                min,
+                actual,
+            });
+        }
+    }
+    if p.depth < MIN_DEPTH {
+        return Err(TemplateError::TooSmall {
+            dimension: "depth",
+            min: MIN_DEPTH,
+            actual: p.depth,
+        });
+    }
+    Ok(())
+}
+
+fn shelf_pin_radius(id: &HardwareId, catalog: &Catalog) -> Result<Length, TemplateError> {
+    match hardware_kind(id, catalog, "shelf_pin")? {
+        HardwareKind::ShelfPin(spec) => Ok(spec.hole_diameter / 2),
+        _ => unreachable!("hardware_kind already checked the kind"),
+    }
+}
+
+/// Snaps a requested shelf underside to the nearest pin position. Pin hole centers
+/// sit at `low + pin_grid_start + k * pitch`, and a shelf rests on top of its pins.
+fn snap_to_pin_grid(requested: Length, low: Length, rules: &Rules, pin_radius: Length) -> Length {
+    let base = low + rules.pin_grid_start + pin_radius;
+    let pitch = rules.system32_pitch.um();
+    let offset = (requested - base).um();
+    let steps = if offset <= 0 {
+        0
+    } else {
+        (offset + pitch / 2) / pitch
+    };
+    base + Length::from_um(steps * pitch)
+}
+
+/// Collects parts and connections in a fixed order, so labels are deterministic.
+struct Builder {
+    id: PieceId,
+    name: String,
+    front_band: Option<EdgeBandId>,
+    parts: Vec<Part>,
+    connections: Vec<Connection>,
+}
+
+impl Builder {
+    fn new(id: PieceId, name: &str, front_band: Option<EdgeBandId>) -> Self {
+        Builder {
+            id,
+            name: name.to_string(),
+            front_band,
+            parts: Vec::new(),
+            connections: Vec::new(),
+        }
+    }
+
+    fn panel(
+        &mut self,
+        role: Role,
+        material: &MaterialId,
+        a: Vec3,
+        b: Vec3,
+        thickness_axis: Axis,
+        grain_axis: Option<Axis>,
+    ) -> PartId {
+        let index = self.parts.len();
+        let id = PartId(index as u32);
+        let mut edge_banding = BTreeMap::new();
+        if role != Role::Back
+            && let Some(band) = &self.front_band
+        {
+            edge_banding.insert(Direction::NegY, band.clone());
+        }
+        self.parts.push(Part {
+            id,
+            label: label_for_index(index),
+            role,
+            material: material.clone(),
+            bounds: Aabb::from_corners(a, b),
+            thickness_axis,
+            grain_axis,
+            edge_banding,
+        });
+        id
+    }
+
+    fn connect(&mut self, host: PartId, guest: PartId, joint: Joint) {
+        let id = ConnectionId(self.connections.len() as u32);
+        self.connections.push(Connection {
+            id,
+            host,
+            guest,
+            joint,
+        });
+    }
+
+    fn finish(self) -> Piece {
+        Piece {
+            id: self.id,
+            name: self.name,
+            parts: self.parts,
+            connections: self.connections,
+        }
+    }
+}
