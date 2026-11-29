@@ -11,3 +11,6 @@ authors.workspace = true
 [dependencies]
 joinwright-core.workspace = true
 thiserror.workspace = true
+
+[lints]
+workspace = true
