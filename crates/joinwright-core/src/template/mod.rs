@@ -40,14 +40,21 @@ pub enum TemplateError {
         high: Length,
     },
     #[error(
-        "adjustable shelf {index} requested at {requested} mm snaps to {snapped} mm, outside {low} to {high} mm"
+        "adjustable shelf {index} at {requested} mm must sit between {low} and {high} mm once snapped to the pin grid"
     )]
     AdjustableShelfOutsideOpening {
         index: usize,
         requested: Length,
-        snapped: Length,
         low: Length,
         high: Length,
+    },
+    #[error(
+        "a {thickness} mm board is too thin for a {groove} mm back groove; it needs at least {required} mm"
+    )]
+    TooThinForGroove {
+        thickness: Length,
+        groove: Length,
+        required: Length,
     },
 }
 

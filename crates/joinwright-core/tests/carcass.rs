@@ -238,3 +238,185 @@ fn template_serializes_with_a_template_tag() {
     let back: Template = serde_json::from_value(json).unwrap();
     assert_eq!(back, Template::Carcass(bookcase()));
 }
+
+#[test]
+fn connections_have_the_receiving_face_as_host() {
+    let piece = build(&bookcase()).unwrap();
+    for c in &piece.connections {
+        let host = piece.part(c.host).unwrap();
+        let guest = piece.part(c.guest).unwrap();
+        match c.joint {
+            Joint::BackGroove => assert_eq!(guest.role, Role::Back),
+            Joint::ShelfPins { .. } => {
+                assert_eq!((host.role, guest.role), (Role::Side, Role::AdjustableShelf))
+            }
+            _ => assert_ne!(guest.role, Role::Back),
+        }
+    }
+    let mut params = bookcase();
+    params.back = BackStyle::Applied {
+        material: MaterialId::new("hdf-3"),
+        screw: HardwareId::new("screw-3.5x16"),
+    };
+    let piece = build(&params).unwrap();
+    for c in piece
+        .connections
+        .iter()
+        .filter(|c| matches!(c.joint, Joint::BackScrews { .. }))
+    {
+        assert_eq!(piece.part(c.host).unwrap().role, Role::Back);
+    }
+}
+
+#[test]
+fn confirmat_connector_builds() {
+    let mut params = bookcase();
+    params.connector = Connector::Confirmat {
+        screw: HardwareId::new("confirmat-7x50"),
+    };
+    let piece = build(&params).unwrap();
+    let screws = piece
+        .connections
+        .iter()
+        .filter(|c| matches!(c.joint, Joint::Confirmat { .. }))
+        .count();
+    assert_eq!(screws, 6);
+}
+
+#[test]
+fn over_sides_with_a_grooved_back() {
+    let mut params = bookcase();
+    params.top_bottom = TopBottomStyle::OverSides;
+    let piece = build(&params).unwrap();
+    assert_eq!(bounds(&piece, "E"), bx(mm(11, 287, 11), mm(789, 290, 1989)));
+}
+
+#[test]
+fn shelves_are_labelled_by_height() {
+    let mut params = bookcase();
+    params.fixed_shelves = vec![Length::mm(1500), Length::mm(500)];
+    params.adjustable_shelves.clear();
+    let piece = build(&params).unwrap();
+    assert_eq!(bounds(&piece, "F").min.z, Length::mm(500));
+    assert_eq!(bounds(&piece, "G").min.z, Length::mm(1500));
+}
+
+#[test]
+fn rejects_unknown_fields() {
+    let mut json = serde_json::to_value(Template::Carcass(bookcase())).unwrap();
+    let shelves = json
+        .as_object_mut()
+        .unwrap()
+        .remove("fixed_shelves")
+        .unwrap();
+    json["fixed_shelfs"] = shelves;
+    assert!(serde_json::from_value::<Template>(json).is_err());
+}
+
+#[test]
+fn optional_fields_take_their_defaults() {
+    let mut json = serde_json::to_value(Template::Carcass(bookcase())).unwrap();
+    let object = json.as_object_mut().unwrap();
+    for key in [
+        "front_edge_band",
+        "fixed_shelves",
+        "adjustable_shelves",
+        "shelf_pin",
+    ] {
+        object.remove(key);
+    }
+    let Template::Carcass(params) = serde_json::from_value::<Template>(json).unwrap();
+    assert_eq!(params.front_edge_band, None);
+    assert!(params.fixed_shelves.is_empty() && params.adjustable_shelves.is_empty());
+    assert_eq!(params.shelf_pin, HardwareId::new("shelf-pin-5"));
+}
+
+#[test]
+fn rejects_a_board_too_thin_for_the_groove() {
+    let mut params = bookcase();
+    params.material = MaterialId::new("hdf-3");
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::TooThinForGroove {
+            thickness: Length::mm(3),
+            groove: Length::mm(8),
+            required: Length::mm(12)
+        })
+    );
+}
+
+#[test]
+fn rejects_a_carcass_too_shallow_for_the_back() {
+    let mut params = bookcase();
+    params.depth = Length::mm(110);
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::TooSmall {
+            dimension: "depth",
+            min: Length::mm(114),
+            actual: Length::mm(110)
+        })
+    );
+}
+
+#[test]
+fn rejects_adjustable_shelves_outside_the_opening() {
+    for requested in [
+        Length::mm(-1000),
+        Length::from_um(i64::MIN),
+        Length::mm(1990),
+    ] {
+        let mut params = bookcase();
+        params.adjustable_shelves = vec![requested];
+        assert_eq!(
+            build(&params),
+            Err(TemplateError::AdjustableShelfOutsideOpening {
+                index: 0,
+                requested,
+                low: Length::mm(18),
+                high: Length::mm(1964)
+            })
+        );
+    }
+}
+
+#[test]
+fn rejects_unknown_references() {
+    let mut params = bookcase();
+    params.front_edge_band = Some(EdgeBandId::new("abs-1"));
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::UnknownEdgeBand("abs-1".to_string()))
+    );
+
+    let mut params = bookcase();
+    params.connector = Connector::Confirmat {
+        screw: HardwareId::new("confirmat-9x90"),
+    };
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::UnknownHardware("confirmat-9x90".to_string()))
+    );
+
+    let mut params = bookcase();
+    params.back = BackStyle::Applied {
+        material: MaterialId::new("hdf-3"),
+        screw: HardwareId::new("confirmat-7x50"),
+    };
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::WrongHardwareKind {
+            id: "confirmat-7x50".to_string(),
+            expected: "screw"
+        })
+    );
+
+    let mut params = bookcase();
+    params.back = BackStyle::Grooved {
+        material: MaterialId::new("mdf-9"),
+    };
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::UnknownMaterial("mdf-9".to_string()))
+    );
+}

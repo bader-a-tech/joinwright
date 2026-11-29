@@ -23,7 +23,7 @@ pub enum TopBottomStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "style", rename_all = "snake_case")]
+#[serde(tag = "style", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BackStyle {
     Open,
     /// A thin panel that slides into grooves in the sides, top and bottom.
@@ -38,13 +38,14 @@ pub enum BackStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Connector {
     CamDowel { cam: HardwareId, dowel: HardwareId },
     Confirmat { screw: HardwareId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CarcassParams {
     pub width: Length,
     pub height: Length,
@@ -102,6 +103,7 @@ pub(super) fn build(
     }
     check_size(p, t)?;
     let back = back_layout(&p.back, catalog)?;
+    check_back_fits(&back, p, t, rules)?;
 
     let (w, h, d) = (p.width, p.height, p.depth);
     let zero = Length::ZERO;
@@ -115,6 +117,45 @@ pub(super) fn build(
         }
         _ => box_depth,
     };
+
+    // Shelves. `low` is the top face of the bottom panel; `high` is the highest
+    // shelf underside that still leaves room for the shelf below the top.
+    let low = t;
+    let high = h - t - t;
+    for (index, &z) in p.fixed_shelves.iter().enumerate() {
+        if !(low..=high).contains(&z) {
+            return Err(TemplateError::ShelfOutsideOpening {
+                index,
+                height: z,
+                low,
+                high,
+            });
+        }
+    }
+    let mut fixed = p.fixed_shelves.clone();
+    fixed.sort();
+
+    let mut snapped = Vec::new();
+    if !p.adjustable_shelves.is_empty() {
+        let pin_radius = shelf_pin_radius(&p.shelf_pin, catalog)?;
+        for (index, &requested) in p.adjustable_shelves.iter().enumerate() {
+            let error = TemplateError::AdjustableShelfOutsideOpening {
+                index,
+                requested,
+                low,
+                high,
+            };
+            if !(low..=high).contains(&requested) {
+                return Err(error);
+            }
+            let z = snap_to_pin_grid(requested, low, rules, pin_radius);
+            if z > high {
+                return Err(error);
+            }
+            snapped.push(z);
+        }
+        snapped.sort();
+    }
 
     let mut b = Builder::new(id, name, p.front_edge_band.clone());
 
@@ -208,10 +249,10 @@ pub(super) fn build(
                 Axis::Y,
                 None,
             );
-            for host in [left, right, bottom, top] {
+            for frame in [left, right, bottom, top] {
                 b.connect(
-                    host,
                     panel,
+                    frame,
                     Joint::BackScrews {
                         screw: screw.clone(),
                     },
@@ -220,22 +261,6 @@ pub(super) fn build(
         }
     }
 
-    // Shelves. `low` is the top face of the bottom panel; `high` is the highest
-    // shelf underside that still leaves room for the shelf below the top.
-    let low = t;
-    let high = h - t - t;
-    for (index, &z) in p.fixed_shelves.iter().enumerate() {
-        if !(low..=high).contains(&z) {
-            return Err(TemplateError::ShelfOutsideOpening {
-                index,
-                height: z,
-                low,
-                high,
-            });
-        }
-    }
-    let mut fixed = p.fixed_shelves.clone();
-    fixed.sort();
     for z in fixed {
         let shelf = b.panel(
             Role::FixedShelf,
@@ -250,23 +275,7 @@ pub(super) fn build(
         }
     }
 
-    if !p.adjustable_shelves.is_empty() {
-        let pin_radius = shelf_pin_radius(&p.shelf_pin, catalog)?;
-        let mut snapped = Vec::new();
-        for (index, &requested) in p.adjustable_shelves.iter().enumerate() {
-            let z = snap_to_pin_grid(requested, low, rules, pin_radius);
-            if z > high {
-                return Err(TemplateError::AdjustableShelfOutsideOpening {
-                    index,
-                    requested,
-                    snapped: z,
-                    low,
-                    high,
-                });
-            }
-            snapped.push(z);
-        }
-        snapped.sort();
+    if !snapped.is_empty() {
         let gap = rules.shelf_clearance;
         let pins = Joint::ShelfPins {
             pin: p.shelf_pin.clone(),
@@ -351,6 +360,39 @@ fn back_layout(back: &BackStyle, catalog: &Catalog) -> Result<BackLayout, Templa
     })
 }
 
+/// Rejects backs that can't fit: a groove deeper than the board allows, or a carcass
+/// too shallow for the back and a usable shelf.
+fn check_back_fits(
+    back: &BackLayout,
+    p: &CarcassParams,
+    t: Length,
+    rules: &Rules,
+) -> Result<(), TemplateError> {
+    let min_depth = match back {
+        BackLayout::Open => return Ok(()),
+        BackLayout::Grooved { thickness, .. } => {
+            let required = rules.back_groove_depth + rules.min_material_behind_hole;
+            if t < required {
+                return Err(TemplateError::TooThinForGroove {
+                    thickness: t,
+                    groove: rules.back_groove_depth,
+                    required,
+                });
+            }
+            rules.back_groove_setback + *thickness + rules.back_groove_extra_width + MIN_DEPTH
+        }
+        BackLayout::Applied { thickness, .. } => *thickness + MIN_DEPTH,
+    };
+    if p.depth < min_depth {
+        return Err(TemplateError::TooSmall {
+            dimension: "depth",
+            min: min_depth,
+            actual: p.depth,
+        });
+    }
+    Ok(())
+}
+
 fn check_size(p: &CarcassParams, t: Length) -> Result<(), TemplateError> {
     let min = t * 2 + MIN_OPENING;
     for (dimension, actual) in [("width", p.width), ("height", p.height)] {
@@ -413,6 +455,9 @@ impl Builder {
         }
     }
 
+    /// Adds a panel spanning `a`, the minimum corner, to `b`, the maximum corner.
+    /// The front edge band goes on the -Y edge, which exists unless the board's
+    /// thickness runs along Y.
     fn panel(
         &mut self,
         role: Role,
@@ -422,10 +467,14 @@ impl Builder {
         thickness_axis: Axis,
         grain_axis: Option<Axis>,
     ) -> PartId {
+        debug_assert!(
+            a.x <= b.x && a.y <= b.y && a.z <= b.z,
+            "{role:?} panel has reversed corners {a:?} and {b:?}"
+        );
         let index = self.parts.len();
         let id = PartId(index as u32);
         let mut edge_banding = BTreeMap::new();
-        if role != Role::Back
+        if thickness_axis != Axis::Y
             && let Some(band) = &self.front_band
         {
             edge_banding.insert(Direction::NegY, band.clone());
