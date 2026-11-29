@@ -137,6 +137,14 @@ pub(super) fn build(
 
     let mut snapped = Vec::new();
     if !p.adjustable_shelves.is_empty() {
+        let min = t * 2 + rules.shelf_clearance * 2 + MIN_OPENING;
+        if p.width < min {
+            return Err(TemplateError::TooSmall {
+                dimension: "width",
+                min,
+                actual: p.width,
+            });
+        }
         let pin_radius = shelf_pin_radius(&p.shelf_pin, catalog)?;
         for (index, &requested) in p.adjustable_shelves.iter().enumerate() {
             let error = TemplateError::AdjustableShelfOutsideOpening {
@@ -155,6 +163,9 @@ pub(super) fn build(
             snapped.push(z);
         }
         snapped.sort();
+        if let Some(pair) = snapped.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(TemplateError::AdjustableShelvesShareRow { row: pair[0] });
+        }
     }
 
     let mut b = Builder::new(id, name, p.front_edge_band.clone());
@@ -230,7 +241,7 @@ pub(super) fn build(
                 Vec3::new(t - reach, y1 - *thickness, t - reach),
                 Vec3::new(w - t + reach, y1, h - t + reach),
                 Axis::Y,
-                None,
+                Some(Axis::Z),
             );
             for host in [left, right, bottom, top] {
                 b.connect(host, panel, Joint::BackGroove);
@@ -247,7 +258,7 @@ pub(super) fn build(
                 Vec3::new(zero, d - *thickness, zero),
                 Vec3::new(w, d, h),
                 Axis::Y,
-                None,
+                Some(Axis::Z),
             );
             for frame in [left, right, bottom, top] {
                 b.connect(
@@ -467,7 +478,7 @@ impl Builder {
         thickness_axis: Axis,
         grain_axis: Option<Axis>,
     ) -> PartId {
-        debug_assert!(
+        assert!(
             a.x <= b.x && a.y <= b.y && a.z <= b.z,
             "{role:?} panel has reversed corners {a:?} and {b:?}"
         );

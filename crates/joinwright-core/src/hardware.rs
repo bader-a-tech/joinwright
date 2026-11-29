@@ -14,6 +14,7 @@ impl HardwareId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CamLockSpec {
     pub housing_diameter: Length,
     pub housing_depth: Length,
@@ -27,6 +28,7 @@ pub struct CamLockSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DowelSpec {
     pub diameter: Length,
     pub length: Length,
@@ -35,6 +37,7 @@ pub struct DowelSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConfirmatSpec {
     pub face_hole_diameter: Length,
     pub edge_hole_diameter: Length,
@@ -46,12 +49,14 @@ pub struct ConfirmatSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ShelfPinSpec {
     pub hole_diameter: Length,
     pub hole_depth: Length,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScrewSpec {
     pub diameter: Length,
     pub length: Length,
@@ -83,7 +88,7 @@ impl HardwareKind {
 
 /// A catalog fitting.
 ///
-/// Unknown keys are ignored here: serde cannot deny them on a flattened enum.
+/// Unknown keys are rejected by each spec struct, even through the flattened kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hardware {
     pub id: HardwareId,

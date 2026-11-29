@@ -178,6 +178,7 @@ name = "joinwright-output"
 version = "0.1.0"
 dependencies = [
  "joinwright-core",
+ "proptest",
  "thiserror",
 ]
 

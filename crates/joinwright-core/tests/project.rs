@@ -157,3 +157,12 @@ fn an_empty_project_round_trips() {
     let project = Project::new(&Catalog::builtin());
     assert_eq!(Project::from_json(&project.to_json()).unwrap(), project);
 }
+
+#[test]
+fn rejects_schema_version_zero() {
+    let json = r#"{"schema_version":0,"catalog_version":"2026.11.0","pieces":[]}"#;
+    assert!(matches!(
+        Project::from_json(json),
+        Err(ProjectError::InvalidSchema { found: 0 })
+    ));
+}

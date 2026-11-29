@@ -35,6 +35,8 @@ pub enum ProjectError {
     Json(#[from] serde_json::Error),
     #[error("project schema {found} is newer than this build supports ({supported})")]
     SchemaTooNew { found: u32, supported: u32 },
+    #[error("project schema {found} is not a valid version")]
+    InvalidSchema { found: u32 },
     #[error("project was designed with catalog {project}, but catalog {loaded} is loaded")]
     CatalogMismatch { project: String, loaded: String },
     #[error("piece {} {piece:?}: {source}", .id.0)]
@@ -68,6 +70,9 @@ impl Project {
             schema_version: u32,
         }
         let header: Header = serde_json::from_str(text)?;
+        if header.schema_version == 0 {
+            return Err(ProjectError::InvalidSchema { found: 0 });
+        }
         if header.schema_version > SCHEMA_VERSION {
             return Err(ProjectError::SchemaTooNew {
                 found: header.schema_version,

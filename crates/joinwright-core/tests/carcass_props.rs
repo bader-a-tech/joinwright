@@ -4,7 +4,9 @@ use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::MaterialId;
 use joinwright_core::part::Role;
 use joinwright_core::piece::{Piece, PieceId};
-use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
+use joinwright_core::template::{
+    BackStyle, CarcassParams, Connector, Template, TemplateError, TopBottomStyle,
+};
 use joinwright_core::units::Length;
 use proptest::prelude::*;
 use std::collections::BTreeSet;
@@ -71,10 +73,14 @@ fn params(
     }
 }
 
-fn build(p: &CarcassParams) -> Piece {
-    Template::Carcass(p.clone())
-        .build(PieceId(0), "Prop", &Catalog::builtin())
-        .expect("generated params are always valid")
+/// Builds the piece, or `None` when two adjustable shelves snapped to one pin row,
+/// the one rejection the generator cannot avoid. Any other error fails the test.
+fn build(p: &CarcassParams) -> Option<Piece> {
+    match Template::Carcass(p.clone()).build(PieceId(0), "Prop", &Catalog::builtin()) {
+        Ok(piece) => Some(piece),
+        Err(TemplateError::AdjustableShelvesShareRow { .. }) => None,
+        Err(error) => panic!("generated params are always valid: {error}"),
+    }
 }
 
 proptest! {
@@ -90,7 +96,9 @@ proptest! {
         adjustable in proptest::collection::vec(0i64..=1000, 0..3),
     ) {
         let p = params(width, height, depth, over_sides, back, confirmat, &fixed, &adjustable);
-        let piece = build(&p);
+        let Some(piece) = build(&p) else {
+            return Err(TestCaseError::reject("adjustable shelves share a pin row"));
+        };
         let outer = Aabb::from_corners(Vec3::ZERO, Vec3::mm(width, depth, height));
 
         // The back panel of a grooved carcass reaches into the grooves, but every
@@ -130,6 +138,6 @@ proptest! {
         }
 
         // The same inputs always give the same piece.
-        prop_assert_eq!(build(&p), piece);
+        prop_assert_eq!(build(&p), Some(piece));
     }
 }

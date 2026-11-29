@@ -420,3 +420,35 @@ fn rejects_unknown_references() {
         Err(TemplateError::UnknownMaterial("mdf-9".to_string()))
     );
 }
+
+#[test]
+fn backs_have_vertical_grain() {
+    let piece = build(&bookcase()).unwrap();
+    assert_eq!(piece.part_by_label("E").unwrap().grain_axis, Some(Axis::Z));
+}
+
+#[test]
+fn rejects_adjustable_shelves_that_share_a_row() {
+    let mut params = bookcase();
+    params.adjustable_shelves = vec![Length::mm(400), Length::mm(410)];
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::AdjustableShelvesShareRow {
+            row: Length::tenth_mm(4045)
+        })
+    );
+}
+
+#[test]
+fn rejects_a_carcass_too_narrow_for_adjustable_shelves() {
+    let mut params = bookcase();
+    params.width = Length::mm(137);
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::TooSmall {
+            dimension: "width",
+            min: Length::mm(138),
+            actual: Length::mm(137)
+        })
+    );
+}

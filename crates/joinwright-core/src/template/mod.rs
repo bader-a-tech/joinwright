@@ -48,6 +48,8 @@ pub enum TemplateError {
         low: Length,
         high: Length,
     },
+    #[error("two adjustable shelves snap to the same pin row at {row} mm")]
+    AdjustableShelvesShareRow { row: Length },
     #[error(
         "a {thickness} mm board is too thin for a {groove} mm back groove; it needs at least {required} mm"
     )]

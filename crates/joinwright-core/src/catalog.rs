@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use thiserror::Error;
 
+/// No catalog length may exceed 10 m, which keeps every derived dimension far from overflow.
+const MAX_CATALOG_LENGTH: Length = Length::mm(10_000);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
@@ -86,8 +89,8 @@ impl Catalog {
         )
     }
 
-    /// Rejects values that would make templates or joinery misbehave.
-    fn validate(&self) -> Result<(), CatalogError> {
+    /// Checks every value. `from_json` and `builtin` always call this; call it yourself after changing a catalog in code, because templates assume a validated catalog.
+    pub fn validate(&self) -> Result<(), CatalogError> {
         let r = &self.rules;
         for (name, value) in [
             ("system32_pitch", r.system32_pitch),
@@ -240,24 +243,34 @@ fn require_id(id: &str) -> Result<&str, CatalogError> {
 }
 
 fn require_positive(id: &str, name: &str, value: Length) -> Result<(), CatalogError> {
-    if value > Length::ZERO {
-        Ok(())
-    } else {
+    if value <= Length::ZERO {
         Err(invalid(
             id,
             format!("{name} must be greater than 0, got {value}"),
         ))
+    } else if value > MAX_CATALOG_LENGTH {
+        Err(invalid(
+            id,
+            format!("{name} must be at most {MAX_CATALOG_LENGTH} mm, got {value}"),
+        ))
+    } else {
+        Ok(())
     }
 }
 
 fn require_non_negative(id: &str, name: &str, value: Length) -> Result<(), CatalogError> {
-    if value >= Length::ZERO {
-        Ok(())
-    } else {
+    if value < Length::ZERO {
         Err(invalid(
             id,
             format!("{name} must not be negative, got {value}"),
         ))
+    } else if value > MAX_CATALOG_LENGTH {
+        Err(invalid(
+            id,
+            format!("{name} must be at most {MAX_CATALOG_LENGTH} mm, got {value}"),
+        ))
+    } else {
+        Ok(())
     }
 }
 
@@ -389,6 +402,24 @@ mod tests {
             })),
             "dowel-8x30"
         );
+    }
+
+    #[test]
+    fn rejects_lengths_over_ten_meters_and_unknown_spec_keys() {
+        assert_eq!(
+            invalid_id(reload(|c| c.rules.shelf_clearance = Length::mm(10_001))),
+            "rules"
+        );
+        assert_eq!(
+            invalid_id(reload(|c| c.materials[0].sheet_length = Length::mm(20_000))),
+            "melamine-white-18"
+        );
+        let text = include_str!("../catalog/builtin.json");
+        let extra = text.replace("\"hole_depth\"", "\"hole_dept\": \"1\", \"hole_depth\"");
+        assert!(matches!(
+            Catalog::from_json(&extra),
+            Err(CatalogError::Json(_))
+        ));
     }
 
     #[test]
