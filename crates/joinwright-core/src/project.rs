@@ -9,6 +9,9 @@ use thiserror::Error;
 /// The newest project file schema this build understands.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// One piece in the project file. Serde can't deny unknown keys next to a flattened
+/// field, so stray keys are caught by the template's own parameter struct. Every
+/// `Template` variant's parameter struct must therefore use `deny_unknown_fields`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PieceSpec {
     pub id: PieceId,
@@ -18,6 +21,7 @@ pub struct PieceSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
     pub schema_version: u32,
     /// The catalog version the project was designed against.
@@ -33,12 +37,15 @@ pub enum ProjectError {
     SchemaTooNew { found: u32, supported: u32 },
     #[error("project was designed with catalog {project}, but catalog {loaded} is loaded")]
     CatalogMismatch { project: String, loaded: String },
-    #[error("piece {piece:?}: {source}")]
+    #[error("piece {} {piece:?}: {source}", .id.0)]
     Template {
+        id: PieceId,
         piece: String,
         #[source]
         source: TemplateError,
     },
+    #[error("two pieces share id {}", .0 .0)]
+    DuplicatePieceId(PieceId),
 }
 
 impl Project {
@@ -55,14 +62,31 @@ impl Project {
     }
 
     pub fn from_json(text: &str) -> Result<Project, ProjectError> {
-        let project: Project = serde_json::from_str(text)?;
-        if project.schema_version > SCHEMA_VERSION {
+        /// Just enough of the file to check its version, whatever else it contains.
+        #[derive(Deserialize)]
+        struct Header {
+            schema_version: u32,
+        }
+        let header: Header = serde_json::from_str(text)?;
+        if header.schema_version > SCHEMA_VERSION {
             return Err(ProjectError::SchemaTooNew {
-                found: project.schema_version,
+                found: header.schema_version,
                 supported: SCHEMA_VERSION,
             });
         }
+        let project: Project = serde_json::from_str(text)?;
+        project.check_unique_ids()?;
         Ok(project)
+    }
+
+    fn check_unique_ids(&self) -> Result<(), ProjectError> {
+        let mut seen = std::collections::BTreeSet::new();
+        for spec in &self.pieces {
+            if !seen.insert(spec.id) {
+                return Err(ProjectError::DuplicatePieceId(spec.id));
+            }
+        }
+        Ok(())
     }
 
     /// Regenerates every piece from its template.
@@ -73,12 +97,14 @@ impl Project {
                 loaded: catalog.version.clone(),
             });
         }
+        self.check_unique_ids()?;
         self.pieces
             .iter()
             .map(|spec| {
                 spec.template
                     .build(spec.id, &spec.name, catalog)
                     .map_err(|source| ProjectError::Template {
+                        id: spec.id,
                         piece: spec.name.clone(),
                         source,
                     })

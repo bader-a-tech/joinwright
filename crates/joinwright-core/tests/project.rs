@@ -88,7 +88,72 @@ fn reports_which_piece_failed_to_build() {
     let Template::Carcass(params) = &mut project.pieces[0].template;
     params.width = Length::mm(50);
     match project.resolve(&Catalog::builtin()) {
-        Err(ProjectError::Template { piece, .. }) => assert_eq!(piece, "Bookcase"),
+        Err(ProjectError::Template { id, piece, .. }) => {
+            assert_eq!(id, PieceId(0));
+            assert_eq!(piece, "Bookcase");
+        }
         other => panic!("expected a template error, got {other:?}"),
     }
+}
+
+#[test]
+fn rejects_unknown_keys_at_every_level() {
+    let mut json: serde_json::Value =
+        serde_json::from_str(&project_with_one_bookcase().to_json()).unwrap();
+    json["extra"] = serde_json::json!(1);
+    assert!(matches!(
+        Project::from_json(&json.to_string()),
+        Err(ProjectError::Json(_))
+    ));
+
+    let mut json: serde_json::Value =
+        serde_json::from_str(&project_with_one_bookcase().to_json()).unwrap();
+    json["pieces"][0]["colour"] = serde_json::json!("white");
+    assert!(matches!(
+        Project::from_json(&json.to_string()),
+        Err(ProjectError::Json(_))
+    ));
+
+    let mut json: serde_json::Value =
+        serde_json::from_str(&project_with_one_bookcase().to_json()).unwrap();
+    let piece = json["pieces"][0].as_object_mut().unwrap();
+    let shelves = piece.remove("fixed_shelves").unwrap();
+    piece.insert("fixed_shelvs".to_string(), shelves);
+    assert!(matches!(
+        Project::from_json(&json.to_string()),
+        Err(ProjectError::Json(_))
+    ));
+}
+
+#[test]
+fn a_newer_schema_is_reported_before_unknown_content() {
+    let json = r#"{"schema_version":2,"catalog_version":"2026.11.0","pieces":[{"id":0,"name":"A","template":"drawer_unit"}],"new_key":true}"#;
+    assert!(matches!(
+        Project::from_json(json),
+        Err(ProjectError::SchemaTooNew {
+            found: 2,
+            supported: 1
+        })
+    ));
+}
+
+#[test]
+fn rejects_duplicate_piece_ids() {
+    let mut project = project_with_one_bookcase();
+    let copy = project.pieces[0].clone();
+    project.pieces.push(copy);
+    assert!(matches!(
+        Project::from_json(&project.to_json()),
+        Err(ProjectError::DuplicatePieceId(PieceId(0)))
+    ));
+    assert!(matches!(
+        project.resolve(&Catalog::builtin()),
+        Err(ProjectError::DuplicatePieceId(PieceId(0)))
+    ));
+}
+
+#[test]
+fn an_empty_project_round_trips() {
+    let project = Project::new(&Catalog::builtin());
+    assert_eq!(Project::from_json(&project.to_json()).unwrap(), project);
 }
