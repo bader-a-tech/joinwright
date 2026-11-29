@@ -1,0 +1,62 @@
+{
+  "version": "2026.11.0",
+  "materials": [
+    {
+      "id": "melamine-white-18", "name_key": "material-melamine-white-18", "kind": "chipboard",
+      "thickness": "18", "sheet_length": "2800", "sheet_width": "2070", "grain": "none",
+      "elastic_modulus_mpa": 3000, "density_kg_m3": 650
+    },
+    {
+      "id": "birch-ply-18", "name_key": "material-birch-ply-18", "kind": "plywood",
+      "thickness": "18", "sheet_length": "2440", "sheet_width": "1220", "grain": "along_sheet_length",
+      "elastic_modulus_mpa": 7000, "density_kg_m3": 680
+    },
+    {
+      "id": "hdf-3", "name_key": "material-hdf-3", "kind": "hdf",
+      "thickness": "3", "sheet_length": "2800", "sheet_width": "2070", "grain": "none",
+      "elastic_modulus_mpa": 4000, "density_kg_m3": 850
+    }
+  ],
+  "edge_bands": [
+    { "id": "pvc-0.4", "name_key": "edge-band-pvc-0-4", "thickness": "0.4" },
+    { "id": "pvc-2", "name_key": "edge-band-pvc-2", "thickness": "2" }
+  ],
+  "hardware": [
+    {
+      "id": "cam-15", "name_key": "hardware-cam-15", "kind": "cam_lock",
+      "housing_diameter": "15", "housing_depth": "13", "housing_setback": "24",
+      "bolt_face_hole_diameter": "5", "bolt_face_hole_depth": "11", "bolt_edge_hole_diameter": "8",
+      "min_board_thickness": "16", "max_board_thickness": "19"
+    },
+    {
+      "id": "dowel-8x30", "name_key": "hardware-dowel-8x30", "kind": "dowel",
+      "diameter": "8", "length": "30", "face_hole_depth": "12", "edge_hole_depth": "19"
+    },
+    {
+      "id": "confirmat-7x50", "name_key": "hardware-confirmat-7x50", "kind": "confirmat",
+      "face_hole_diameter": "7", "edge_hole_diameter": "5", "screw_length": "50", "edge_hole_extra": "2",
+      "min_board_thickness": "16", "max_board_thickness": "19"
+    },
+    {
+      "id": "shelf-pin-5", "name_key": "hardware-shelf-pin-5", "kind": "shelf_pin",
+      "hole_diameter": "5", "hole_depth": "10"
+    },
+    {
+      "id": "screw-3.5x16", "name_key": "hardware-screw-3-5x16", "kind": "screw",
+      "diameter": "3.5", "length": "16", "pilot_diameter": "2"
+    }
+  ],
+  "rules": {
+    "system32_pitch": "32",
+    "system32_front_setback": "37",
+    "pin_grid_start": "32",
+    "min_hole_edge_distance": "8",
+    "min_material_behind_hole": "4",
+    "back_groove_depth": "8",
+    "back_groove_extra_width": "1",
+    "back_groove_setback": "10",
+    "back_panel_clearance": "1",
+    "shelf_clearance": "1",
+    "max_connector_spacing": "300"
+  }
+}
