@@ -19,6 +19,10 @@ Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is
 - Plan 1B: `Aabb::overlaps` ignores boxes with zero extent, so the validators need their own check that every part has a positive size on all three axes.
 - Plan 1B: `Aabb` normalizes swapped corners on load, but values near the `i64` limit still panic in `extent` and `size`, so input validation should enforce a sane size range.
 - Plan 1B: a loaded `Piece` is not checked yet. The validators must reject duplicate part ids or labels, connections that point at missing parts, banding on a face (`Part::is_edge`), a `thickness_axis` that is not the part's smallest extent, and a `grain_axis` equal to the `thickness_axis`.
+- Plan 1B: the template does not reject overlapping shelves (two fixed shelves 5 mm apart, two adjustable requests that snap to the same pin row, an adjustable shelf over a fixed one). The validators must catch them, ideally with a clear message when two requests snap to the same row. Shelves touching the bottom or top only touch, so a volume check won't flag them; consider a warning.
+- Plan 1B: board thickness against the connector's `min_board_thickness` is not checked by the template.
+- Plan 1B or 1D: labels follow part order, so switching the back style or adding a fixed shelf renames later parts. Decide how labels stay attached to the same board across edits before messages such as "shelf D moved up 64 mm" depend on them.
+- Later: decide the rear and top clearance for adjustable shelves (today a shelf touches an applied back), whether the pin grid should line up with the construction holes for line boring, and whether `shelf_pin` should be checked when there are no adjustable shelves.
 - Plan 1B: joints carry no location yet. When joinery needs the host face, guest edge and positions, add them as `#[serde(default)]` fields so older JSON still loads.
 
 ## One change from the design
