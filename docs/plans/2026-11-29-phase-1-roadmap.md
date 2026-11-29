@@ -23,6 +23,8 @@ Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is
 - Plan 1B: board thickness against the connector's `min_board_thickness` is not checked by the template.
 - Plan 1B or 1D: labels follow part order, so switching the back style or adding a fixed shelf renames later parts. Decide how labels stay attached to the same board across edits before messages such as "shelf D moved up 64 mm" depend on them.
 - Later: decide the rear and top clearance for adjustable shelves (today a shelf touches an applied back), whether the pin grid should line up with the construction holes for line boring, and whether `shelf_pin` should be checked when there are no adjustable shelves.
+- Plan 1D: project and template JSON errors only give a line and column. Consider `serde_path_to_error` so an AI client sees paths such as `pieces[0].height`, and consider collecting every failing piece instead of stopping at the first.
+- Later: decide the migration policy before schema 2 exists. An old file should go through an explicit migration that returns the migrated project and a report of what changed, never serde defaults. Catalog updates need the same: resolve against both catalogs, show the difference, and only then rewrite `catalog_version`. Consider storing a catalog content hash so a locally edited catalog under the same version is noticed.
 - Plan 1B: joints carry no location yet. When joinery needs the host face, guest edge and positions, add them as `#[serde(default)]` fields so older JSON still loads.
 
 ## One change from the design
