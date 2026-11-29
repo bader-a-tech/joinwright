@@ -1,0 +1,19 @@
+# Joinwright phase 1 roadmap
+
+Phase 1 is too big for one implementation plan, so I split it into seven plans. Each one ends in working, tested software, and each later plan is written once the one before it is done, so it can build on real code instead of guesses.
+
+| Plan | What it builds | Working result |
+|---|---|---|
+| 1A | Workspace, exact units, geometry, catalog, furniture model, carcass template, project file, cut list | A bookcase described in JSON produces an exact cut list |
+| 1B | Joinery compiler, validators, command engine with undo, hardware list | Validated designs with every hole placed, rejected changes explained |
+| 1C | Geometry backend on cadrum and OCCT, starting with a spike | STEP, glTF and hidden-line SVG of a real carcass |
+| 1D | MCP server over stdio, headless | An AI client designs a carcass end to end |
+| 1E | Assembly planner | A checked, physically possible build order |
+| 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
+| 1G | Desktop app with live MCP on localhost, CI, AI evaluation | The phase 1 finish line in the design doc |
+
+Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is the riskiest dependency.
+
+## One change from the design
+
+The command layer needs the joinery compiler and the validators, and those crates depend on `joinwright-core`. So the command layer lives in its own crate, `joinwright-engine`, instead of inside core. The design doc's crate table is updated to match.

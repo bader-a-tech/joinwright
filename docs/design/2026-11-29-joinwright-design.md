@@ -60,9 +60,10 @@ Joinwright is one Rust workspace that builds one desktop app. The app runs the M
 
 | Crate | Job |
 |---|---|
-| `joinwright-core` | Furniture model, units, project file format, command layer, the `GeometryBackend` trait |
+| `joinwright-core` | Furniture model, units, project file format, the `GeometryBackend` trait |
 | `joinwright-joinery` | Turns each connection into exact machining features on both parts |
 | `joinwright-check` | Validators, structured errors and warnings |
+| `joinwright-engine` | The command layer: applies commands, regenerates joinery, runs validators, undo and redo |
 | `joinwright-geom` | The cadrum/OCCT implementation of `GeometryBackend` |
 | `joinwright-assembly` | The assembly planner |
 | `joinwright-output` | Cut list, sheet layouts, hardware list, label sheet, instruction booklets |
