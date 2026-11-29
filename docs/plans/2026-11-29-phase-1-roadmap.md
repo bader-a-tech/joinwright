@@ -18,6 +18,8 @@ Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is
 
 - Plan 1B: `Aabb::overlaps` ignores boxes with zero extent, so the validators need their own check that every part has a positive size on all three axes.
 - Plan 1B: `Aabb` normalizes swapped corners on load, but values near the `i64` limit still panic in `extent` and `size`, so input validation should enforce a sane size range.
+- Plan 1B: a loaded `Piece` is not checked yet. The validators must reject duplicate part ids or labels, connections that point at missing parts, banding on a face (`Part::is_edge`), a `thickness_axis` that is not the part's smallest extent, and a `grain_axis` equal to the `thickness_axis`.
+- Plan 1B: joints carry no location yet. When joinery needs the host face, guest edge and positions, add them as `#[serde(default)]` fields so older JSON still loads.
 
 ## One change from the design
 

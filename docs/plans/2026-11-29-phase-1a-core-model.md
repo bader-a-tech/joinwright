@@ -2407,6 +2407,7 @@ pub mod cutlist;
 
 ```rust
 use joinwright_core::catalog::Catalog;
+use joinwright_core::geometry::Direction;
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::piece::PieceId;
@@ -2491,6 +2492,17 @@ fn reports_an_unknown_edge_band() {
         Err(CutListError::UnknownEdgeBand { label: "A".to_string(), band: "abs-1".to_string() })
     );
 }
+
+#[test]
+fn rejects_banding_on_a_face() {
+    let catalog = Catalog::builtin();
+    let mut piece = reference_bookcase().build(PieceId(0), "Bookcase", &catalog).unwrap();
+    piece.parts[0].edge_banding.insert(Direction::PosX, EdgeBandId::new("pvc-2"));
+    assert_eq!(
+        cut_list(&[piece], &catalog),
+        Err(CutListError::BandOnFace { label: "A".to_string(), direction: Direction::PosX })
+    );
+}
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -2535,6 +2547,8 @@ pub enum CutListError {
     UnknownMaterial { label: String, material: String },
     #[error("part {label} uses unknown edge band {band:?}")]
     UnknownEdgeBand { label: String, band: String },
+    #[error("part {label} has edge banding on a face ({direction:?}); only edges can be banded")]
+    BandOnFace { label: String, direction: Direction },
 }
 
 pub fn cut_list(pieces: &[Piece], catalog: &Catalog) -> Result<Vec<CutListRow>, CutListError> {
@@ -2552,6 +2566,9 @@ fn row_for(piece: &Piece, part: &Part, catalog: &Catalog) -> Result<CutListRow, 
         label: part.label.clone(),
         material: part.material.0.clone(),
     })?;
+    if let Some(&direction) = part.edge_banding.keys().find(|d| !part.is_edge(**d)) {
+        return Err(CutListError::BandOnFace { label: part.label.clone(), direction });
+    }
     let has_grain = material.grain != Grain::None;
     let [a, b] = part.face_axes();
     let (length_axis, width_axis) = match part.grain_axis {
@@ -2644,7 +2661,7 @@ fn csv_field(text: &str) -> String {
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-output`
-Expected: PASS, 4 tests. If `reference_bookcase_cut_list` fails, compare line by line with the reference numbers in Task 6 before changing anything: the expected CSV is the specification.
+Expected: PASS, 5 tests. If `reference_bookcase_cut_list` fails, compare line by line with the reference numbers in Task 6 before changing anything: the expected CSV is the specification.
 
 - [ ] **Step 5: Commit**
 
