@@ -1,8 +1,6 @@
 # Joinwright
 
-Joinwright is an open-source, AI-driven furniture CAD written in Rust. I describe a piece of furniture to an AI assistant, and Joinwright turns that description into an exact, validated design with a cut list, a hardware list, part labels and IKEA-style step-by-step assembly instructions.
-
-I started it to support a friend's made-to-order furniture business, and I'm building it in the open so other makers can use it too.
+Joinwright is a free, open-source, AI-driven furniture CAD written in Rust, for anyone who designs and builds furniture to measure. You describe a piece of furniture to an AI assistant, and Joinwright turns that description into an exact, validated design with a cut list, a hardware list, part labels and IKEA-style step-by-step assembly instructions.
 
 ## Status
 
@@ -13,7 +11,7 @@ Design phase. The approved design is in [docs/design/2026-11-29-joinwright-desig
 - **The AI never does geometry.** It states intent, such as "a 1200 wide bookcase in 18 mm white melamine with a grooved back". A deterministic Rust engine computes every dimension, every hole and every assembly step.
 - **Every change is validated.** Collisions, edge distances, sheet sizes, hardware fit and shelf sag are checked on every edit. A change that breaks a rule is rejected with a clear explanation, so the AI can correct itself.
 - **Any MCP client works.** Claude, ChatGPT, Cursor, VS Code, Gemini CLI and others can drive Joinwright through its MCP server.
-- **A desktop app shows the design live.** I can watch the piece build up and adjust it by hand, and hand edits go through the same checks as AI edits.
+- **A desktop app shows the design live.** You can watch the piece build up and adjust it by hand, and hand edits go through the same checks as AI edits.
 - **Exact geometry.** Lengths are stored as integer micrometers, and the OpenCascade kernel (through the `cadrum` crate) handles solids, STEP export and line drawings.
 
 ## Planned outputs

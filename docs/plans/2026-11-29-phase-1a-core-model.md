@@ -744,7 +744,7 @@ git commit -m "Add axis-aligned geometry types"
 - Create: `crates/joinwright-core/catalog/builtin.json`
 - Modify: `crates/joinwright-core/src/lib.rs`
 
-The numbers in `builtin.json` are my defaults until the workshop confirms what it stocks. They are data, so changing them never needs a code change.
+The numbers in `builtin.json` are sensible defaults. They are data, so anyone can change them without a code change.
 
 - [ ] **Step 1: Write the built-in catalog data**
 

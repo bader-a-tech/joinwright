@@ -4,11 +4,11 @@
 - Author: Bader Aldoseri
 - Status: Approved design. Phase 1 not started.
 
-## Why I'm building this
+## What Joinwright is for
 
-I started Joinwright to support a friend's made-to-order furniture business. Every job is a new piece: a wardrobe that has to fit a wall, a bookcase at a custom height, a run of kitchen cabinets. Each one needs exact parts, a cut list, and assembly instructions that a client, a workshop team or an installer can follow without mistakes.
+Joinwright is an open-source tool for designing furniture to measure: a wardrobe that has to fit a wall, a bookcase at a custom height, a run of kitchen cabinets. Each piece needs exact parts, a cut list, and assembly instructions that a client, a workshop team or an installer can follow without mistakes.
 
-I want to describe a piece to an AI assistant in plain language and get back a design I can trust: exact to the millimeter, physically buildable, and documented with IKEA-style step-by-step instructions. I'm publishing it as open source so other makers can use it too.
+You describe a piece to an AI assistant in plain language and get back a design you can trust: exact to the millimeter, physically buildable, and documented with IKEA-style step-by-step instructions.
 
 ## The core idea: the AI never does geometry
 
@@ -192,7 +192,7 @@ If no valid order exists, the planner explains why instead of failing, for examp
 - **AI evaluation:** a set of written briefs run against a frontier model, scored on validity, how closely the requested dimensions were met, and the number of rejected calls. It runs before releases, not on every push, because it costs money.
 - **Language checks:** CI fails if any translation key is missing in any language, and booklets are rendered in every language to catch text overflow.
 - **CI:** GitHub Actions on Windows and Linux, with `cargo fmt`, `clippy`, and a check that fails if docs contain em or en dashes. macOS joins CI once the OCCT build is cached there.
-- **Workshop test:** a real piece built in the workshop using only the booklet and the label sheet. Anything confusing becomes a bug.
+- **Real build test:** a real piece built using only the booklet and the label sheet. Anything confusing becomes a bug.
 
 ## Reuse map
 
@@ -252,9 +252,9 @@ Out of scope: doors, drawers, multi-unit layouts, solid wood, the workshop and i
 - **AI tool use quality.** It is covered by the AI evaluation set and by clear tool descriptions and errors.
 - **LGPL obligations of OCCT.** Joinwright's full source is public, so anyone can rebuild it against a modified OCCT. The README carries the third-party notice.
 
-## Defaults until confirmed with the workshop
+## Default catalog values
 
-These go into the catalog as data and are easy to change:
+These ship in the built-in catalog as data, so anyone can change them without touching code:
 
 - Sheet materials: 18 mm melamine-faced chipboard on 2800 x 2070 sheets, 18 mm birch plywood on 2440 x 1220 sheets, 3 mm HDF for back panels.
 - Hardware: a generic 15 mm cam with 8 mm dowels, 7 x 50 confirmat screws, 5 mm shelf pins.
