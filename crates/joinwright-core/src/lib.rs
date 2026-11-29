@@ -8,5 +8,6 @@ pub mod label;
 pub mod material;
 pub mod part;
 pub mod piece;
+pub mod project;
 pub mod template;
 pub mod units;

@@ -1,0 +1,94 @@
+use joinwright_core::catalog::Catalog;
+use joinwright_core::hardware::HardwareId;
+use joinwright_core::material::MaterialId;
+use joinwright_core::piece::PieceId;
+use joinwright_core::project::{PieceSpec, Project, ProjectError, SCHEMA_VERSION};
+use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
+use joinwright_core::units::Length;
+
+fn project_with_one_bookcase() -> Project {
+    let catalog = Catalog::builtin();
+    let mut project = Project::new(&catalog);
+    project.pieces.push(PieceSpec {
+        id: PieceId(0),
+        name: "Bookcase".to_string(),
+        template: Template::Carcass(CarcassParams {
+            width: Length::mm(800),
+            height: Length::mm(2000),
+            depth: Length::mm(300),
+            material: MaterialId::new("melamine-white-18"),
+            top_bottom: TopBottomStyle::BetweenSides,
+            back: BackStyle::Grooved {
+                material: MaterialId::new("hdf-3"),
+            },
+            connector: Connector::Confirmat {
+                screw: HardwareId::new("confirmat-7x50"),
+            },
+            front_edge_band: None,
+            fixed_shelves: vec![Length::mm(1000)],
+            adjustable_shelves: vec![],
+            shelf_pin: HardwareId::new("shelf-pin-5"),
+        }),
+    });
+    project
+}
+
+#[test]
+fn round_trips_through_json() {
+    let project = project_with_one_bookcase();
+    let json = project.to_json();
+    assert_eq!(Project::from_json(&json).unwrap(), project);
+}
+
+#[test]
+fn json_keeps_the_template_inline_with_the_piece() {
+    let json: serde_json::Value =
+        serde_json::from_str(&project_with_one_bookcase().to_json()).unwrap();
+    assert_eq!(json["schema_version"], SCHEMA_VERSION);
+    assert_eq!(json["catalog_version"], "2026.11.0");
+    assert_eq!(json["pieces"][0]["name"], "Bookcase");
+    assert_eq!(json["pieces"][0]["template"], "carcass");
+    assert_eq!(json["pieces"][0]["height"], "2000");
+}
+
+#[test]
+fn resolves_pieces_from_their_templates() {
+    let pieces = project_with_one_bookcase()
+        .resolve(&Catalog::builtin())
+        .unwrap();
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].name, "Bookcase");
+    assert_eq!(pieces[0].parts.len(), 6);
+}
+
+#[test]
+fn refuses_a_newer_schema() {
+    let mut project = project_with_one_bookcase();
+    project.schema_version = SCHEMA_VERSION + 1;
+    let json = project.to_json();
+    assert!(matches!(
+        Project::from_json(&json),
+        Err(ProjectError::SchemaTooNew { found, supported }) if found == SCHEMA_VERSION + 1 && supported == SCHEMA_VERSION
+    ));
+}
+
+#[test]
+fn refuses_a_different_catalog_version() {
+    let mut project = project_with_one_bookcase();
+    project.catalog_version = "2025.01.0".to_string();
+    assert!(matches!(
+        project.resolve(&Catalog::builtin()),
+        Err(ProjectError::CatalogMismatch { .. })
+    ));
+}
+
+#[test]
+fn reports_which_piece_failed_to_build() {
+    let mut project = project_with_one_bookcase();
+    let Template::Carcass(params) = &mut project.pieces[0].template;
+    params.width = Length::mm(50);
+    match project.resolve(&Catalog::builtin()) {
+        Err(ProjectError::Template { piece, .. }) => assert_eq!(piece, "Bookcase"),
+        other => panic!("expected a template error, got {other:?}"),
+    }
+}
