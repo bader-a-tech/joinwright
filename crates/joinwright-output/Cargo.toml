@@ -1,0 +1,13 @@
+[package]
+name = "joinwright-output"
+description = "Cut lists and other workshop outputs for Joinwright"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+joinwright-core.workspace = true
+thiserror.workspace = true
