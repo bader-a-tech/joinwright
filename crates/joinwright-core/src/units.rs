@@ -8,6 +8,10 @@ use thiserror::Error;
 const UM_PER_MM: i64 = 1000;
 
 /// A length stored as whole micrometers. No floating point is ever involved.
+///
+/// Arithmetic panics on overflow in every build profile, because a wrapped value
+/// would be a silently wrong dimension. The workspace enables overflow checks in
+/// release builds too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Length(i64);
 
@@ -19,6 +23,8 @@ pub enum ParseLengthError {
     Invalid(String),
     #[error("length {0:?} is more precise than 1 micrometer")]
     TooPrecise(String),
+    #[error("length {0:?} is too large")]
+    OutOfRange(String),
 }
 
 impl Length {
@@ -41,13 +47,16 @@ impl Length {
         self.0
     }
 
-    /// Parses decimal millimeters such as "18", "18.5" or "-0.25" exactly.
+    /// Parses decimal millimeters exactly. Accepted forms are an optional `-`, then
+    /// digits with an optional fraction (`18`, `18.5`, `5.`) or a bare fraction (`.5`).
+    /// More than three decimals are accepted only when the extra digits are zeros.
     pub fn parse_mm(text: &str) -> Result<Self, ParseLengthError> {
         let text = text.trim();
         if text.is_empty() {
             return Err(ParseLengthError::Empty);
         }
         let invalid = || ParseLengthError::Invalid(text.to_string());
+        let out_of_range = || ParseLengthError::OutOfRange(text.to_string());
         let (negative, digits) = match text.strip_prefix('-') {
             Some(rest) => (true, rest),
             None => (false, text),
@@ -57,27 +66,26 @@ impl Length {
         if (whole.is_empty() && frac.is_empty()) || !all_digits(whole) || !all_digits(frac) {
             return Err(invalid());
         }
-        if frac.len() > 3 {
+        let (frac, extra) = frac.split_at(frac.len().min(3));
+        if extra.chars().any(|c| c != '0') {
             return Err(ParseLengthError::TooPrecise(text.to_string()));
         }
-        let whole_um = if whole.is_empty() {
+        let whole_mm: i128 = if whole.is_empty() {
             0
         } else {
-            whole
-                .parse::<i64>()
-                .ok()
-                .and_then(|mm| mm.checked_mul(UM_PER_MM))
-                .ok_or_else(invalid)?
+            whole.parse().map_err(|_| out_of_range())?
         };
-        let frac_um = if frac.is_empty() {
+        let frac_um: i128 = if frac.is_empty() {
             0
         } else {
-            format!("{frac:0<3}")
-                .parse::<i64>()
-                .map_err(|_| invalid())?
+            format!("{frac:0<3}").parse().map_err(|_| invalid())?
         };
-        let um = whole_um.checked_add(frac_um).ok_or_else(invalid)?;
-        Ok(Length(if negative { -um } else { um }))
+        let magnitude = whole_mm
+            .checked_mul(i128::from(UM_PER_MM))
+            .and_then(|um| um.checked_add(frac_um))
+            .ok_or_else(out_of_range)?;
+        let um = if negative { -magnitude } else { magnitude };
+        i64::try_from(um).map(Length).map_err(|_| out_of_range())
     }
 }
 
@@ -149,7 +157,12 @@ impl Mul<i64> for Length {
     }
 }
 
-/// Integer division in micrometers. It truncates, so only divide where the result is exact.
+/// Integer division in micrometers. It truncates toward zero, so only divide where
+/// the result is exact.
+///
+/// # Panics
+///
+/// Panics if the divisor is zero, or on overflow (`i64::MIN / -1`).
 impl Div<i64> for Length {
     type Output = Length;
     fn div(self, divisor: i64) -> Length {
@@ -168,6 +181,10 @@ mod tests {
         assert_eq!(Length::parse_mm("18.5"), Ok(Length::from_um(18_500)));
         assert_eq!(Length::parse_mm("0.4"), Ok(Length::from_um(400)));
         assert_eq!(Length::parse_mm(".5"), Ok(Length::from_um(500)));
+        assert_eq!(Length::parse_mm("5."), Ok(Length::mm(5)));
+        assert_eq!(Length::parse_mm("-.5"), Ok(Length::from_um(-500)));
+        assert_eq!(Length::parse_mm("-0"), Ok(Length::ZERO));
+        assert_eq!(Length::parse_mm("1.5000"), Ok(Length::from_um(1_500)));
         assert_eq!(Length::parse_mm("-2.25"), Ok(Length::from_um(-2_250)));
         assert_eq!(Length::parse_mm(" 600 "), Ok(Length::mm(600)));
     }
@@ -175,7 +192,16 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         assert_eq!(Length::parse_mm(""), Err(ParseLengthError::Empty));
-        for bad in ["abc", "-", ".", "1.2.3", "1,5", "12mm"] {
+        for bad in [
+            "abc",
+            "-",
+            ".",
+            "1.2.3",
+            "1,5",
+            "12mm",
+            "+5",
+            "\u{0661}\u{0662}",
+        ] {
             assert!(
                 matches!(Length::parse_mm(bad), Err(ParseLengthError::Invalid(_))),
                 "{bad}"
@@ -186,8 +212,16 @@ mod tests {
             Err(ParseLengthError::TooPrecise(_))
         ));
         assert!(matches!(
+            Length::parse_mm("-1.2345"),
+            Err(ParseLengthError::TooPrecise(_))
+        ));
+        assert!(matches!(
+            Length::parse_mm("1.0001"),
+            Err(ParseLengthError::TooPrecise(_))
+        ));
+        assert!(matches!(
             Length::parse_mm("99999999999999999"),
-            Err(ParseLengthError::Invalid(_))
+            Err(ParseLengthError::OutOfRange(_))
         ));
     }
 
@@ -206,6 +240,7 @@ mod tests {
         assert_eq!(Length::mm(800) - Length::mm(18) * 2, Length::mm(764));
         assert_eq!(Length::mm(5) / 2, Length::tenth_mm(25));
         assert_eq!(-Length::mm(3), Length::mm(-3));
+        assert_eq!(Length::from_um(-7) / 2, Length::from_um(-3));
         let mut total = Length::ZERO;
         total += Length::mm(10);
         total -= Length::mm(4);
@@ -221,9 +256,23 @@ mod tests {
         assert!(serde_json::from_str::<Length>("18.5").is_err());
     }
 
+    #[test]
+    fn extremes_round_trip() {
+        for um in [i64::MIN, i64::MAX, -1, 0, 1] {
+            let length = Length::from_um(um);
+            assert_eq!(Length::parse_mm(&length.to_string()), Ok(length), "{um}");
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn addition_overflow_panics() {
+        let _ = Length::from_um(i64::MAX) + Length::from_um(1);
+    }
+
     proptest! {
         #[test]
-        fn display_then_parse_round_trips(um in -1_000_000_000_000i64..1_000_000_000_000i64) {
+        fn display_then_parse_round_trips(um in any::<i64>()) {
             let length = Length::from_um(um);
             prop_assert_eq!(Length::parse_mm(&length.to_string()), Ok(length));
         }

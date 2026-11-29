@@ -19,3 +19,6 @@ proptest = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[profile.release]
+overflow-checks = true
