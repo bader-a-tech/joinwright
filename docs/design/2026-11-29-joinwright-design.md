@@ -2,7 +2,7 @@
 
 - Date: 2026-11-29
 - Author: Bader Aldoseri
-- Status: Approved design. Phase 1 not started.
+- Status: Approved design. Phase 1 in progress: plan 1A (core model, carcass template, project file, cut list) is done.
 
 ## What Joinwright is for
 

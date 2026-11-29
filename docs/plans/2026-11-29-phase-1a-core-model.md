@@ -60,7 +60,7 @@ crates/joinwright-output/
 - Create: `crates/joinwright-output/src/lib.rs`
 - Test: `crates/joinwright-core/tests/docs_style.rs`
 
-- [ ] **Step 1: Write the workspace manifest**
+- [x] **Step 1: Write the workspace manifest**
 
 `Cargo.toml`:
 
@@ -85,7 +85,7 @@ thiserror = "2"
 proptest = "1"
 ```
 
-- [ ] **Step 2: Write the two crate manifests and empty libraries**
+- [x] **Step 2: Write the two crate manifests and empty libraries**
 
 `crates/joinwright-core/Cargo.toml`:
 
@@ -139,7 +139,7 @@ thiserror.workspace = true
 //! Cut lists and other workshop outputs for Joinwright.
 ```
 
-- [ ] **Step 3: Write the docs style test**
+- [x] **Step 3: Write the docs style test**
 
 `crates/joinwright-core/tests/docs_style.rs`:
 
@@ -184,12 +184,12 @@ fn docs_contain_no_em_or_en_dashes() {
 }
 ```
 
-- [ ] **Step 4: Build and run the test**
+- [x] **Step 4: Build and run the test**
 
 Run: `cargo test -p joinwright-core --test docs_style`
 Expected: PASS, `1 passed`. The docs are already clean, so this test is a guard for the future.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/
@@ -204,7 +204,7 @@ git commit -m "Set up the Cargo workspace and a docs style check"
 - Create: `crates/joinwright-core/src/units.rs`
 - Modify: `crates/joinwright-core/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/joinwright-core/src/lib.rs`:
 
@@ -283,12 +283,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-core units`
 Expected: compile error, `cannot find type Length in this scope`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Add above the test module in `crates/joinwright-core/src/units.rs`:
 
@@ -451,12 +451,12 @@ impl Div<i64> for Length {
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-core units`
 Expected: PASS, 6 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-core/src/units.rs crates/joinwright-core/src/lib.rs
@@ -471,7 +471,7 @@ git commit -m "Add the exact Length type"
 - Create: `crates/joinwright-core/src/geometry.rs`
 - Modify: `crates/joinwright-core/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/joinwright-core/src/lib.rs`:
 
@@ -554,12 +554,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-core geometry`
 Expected: compile error, `cannot find type Aabb in this scope`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Add above the test module in `crates/joinwright-core/src/geometry.rs`:
 
@@ -721,12 +721,12 @@ impl Aabb {
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-core geometry`
 Expected: PASS, 9 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-core/src/geometry.rs crates/joinwright-core/src/lib.rs
@@ -746,7 +746,7 @@ git commit -m "Add axis-aligned geometry types"
 
 The numbers in `builtin.json` are sensible defaults. They are data, so anyone can change them without a code change.
 
-- [ ] **Step 1: Write the built-in catalog data**
+- [x] **Step 1: Write the built-in catalog data**
 
 `crates/joinwright-core/catalog/builtin.json`:
 
@@ -815,7 +815,7 @@ The numbers in `builtin.json` are sensible defaults. They are data, so anyone ca
 }
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Add to `crates/joinwright-core/src/lib.rs`:
 
@@ -881,12 +881,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-core catalog`
 Expected: compile errors, for example `cannot find type Catalog in this scope` and unresolved imports from `crate::material`.
 
-- [ ] **Step 4: Write the material types**
+- [x] **Step 4: Write the material types**
 
 `crates/joinwright-core/src/material.rs`:
 
@@ -954,7 +954,7 @@ pub struct EdgeBand {
 }
 ```
 
-- [ ] **Step 5: Write the hardware types**
+- [x] **Step 5: Write the hardware types**
 
 `crates/joinwright-core/src/hardware.rs`:
 
@@ -1052,7 +1052,7 @@ pub struct Hardware {
 }
 ```
 
-- [ ] **Step 6: Write the catalog**
+- [x] **Step 6: Write the catalog**
 
 Add above the test module in `crates/joinwright-core/src/catalog.rs`:
 
@@ -1146,12 +1146,12 @@ impl Catalog {
 }
 ```
 
-- [ ] **Step 7: Run the tests to verify they pass**
+- [x] **Step 7: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-core catalog`
 Expected: PASS, 4 tests.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add crates/joinwright-core/src/material.rs crates/joinwright-core/src/hardware.rs crates/joinwright-core/src/catalog.rs crates/joinwright-core/catalog/builtin.json crates/joinwright-core/src/lib.rs
@@ -1169,7 +1169,7 @@ git commit -m "Add materials, hardware and the built-in catalog"
 - Create: `crates/joinwright-core/src/label.rs`
 - Modify: `crates/joinwright-core/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/joinwright-core/src/lib.rs`:
 
@@ -1285,12 +1285,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-core -- label piece`
 Expected: compile errors, for example `cannot find function label_for_index in this scope`.
 
-- [ ] **Step 3: Write the label function**
+- [x] **Step 3: Write the label function**
 
 Add above the test module in `crates/joinwright-core/src/label.rs`:
 
@@ -1311,7 +1311,7 @@ pub fn label_for_index(mut index: usize) -> String {
 }
 ```
 
-- [ ] **Step 4: Write the part and connection types**
+- [x] **Step 4: Write the part and connection types**
 
 `crates/joinwright-core/src/part.rs`:
 
@@ -1420,7 +1420,7 @@ pub struct Connection {
 }
 ```
 
-- [ ] **Step 5: Write the piece type**
+- [x] **Step 5: Write the piece type**
 
 Add above the test module in `crates/joinwright-core/src/piece.rs`:
 
@@ -1462,12 +1462,12 @@ impl Piece {
 }
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-core`
 Expected: PASS. The label test and the 5 piece tests pass along with the earlier tests.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/joinwright-core/src/
@@ -1492,7 +1492,7 @@ Reference numbers used by the tests, for an 800 x 2000 x 300 bookcase in 18 mm b
 - Modify: `crates/joinwright-core/src/lib.rs`
 - Test: `crates/joinwright-core/tests/carcass.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `crates/joinwright-core/tests/carcass.rs`:
 
@@ -1727,7 +1727,7 @@ fn template_serializes_with_a_template_tag() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Add to `crates/joinwright-core/src/lib.rs`:
 
@@ -1738,7 +1738,7 @@ pub mod template;
 Run: `cargo test -p joinwright-core --test carcass`
 Expected: compile error, `file not found for module template`.
 
-- [ ] **Step 3: Write the template module**
+- [x] **Step 3: Write the template module**
 
 `crates/joinwright-core/src/template/mod.rs`:
 
@@ -1794,7 +1794,7 @@ impl Template {
 }
 ```
 
-- [ ] **Step 4: Write the carcass template**
+- [x] **Step 4: Write the carcass template**
 
 `crates/joinwright-core/src/template/carcass.rs`:
 
@@ -2149,7 +2149,7 @@ impl Builder {
 }
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-core --test carcass`
 Expected: PASS, 14 tests.
@@ -2157,7 +2157,7 @@ Expected: PASS, 14 tests.
 Then run: `cargo clippy -p joinwright-core --all-targets -- -D warnings`
 Expected: no warnings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/joinwright-core/src/template/ crates/joinwright-core/src/lib.rs crates/joinwright-core/tests/carcass.rs
@@ -2175,7 +2175,7 @@ The project file stores decisions only: which template each piece uses and its p
 - Modify: `crates/joinwright-core/src/lib.rs`
 - Test: `crates/joinwright-core/tests/project.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/joinwright-core/src/lib.rs`:
 
@@ -2275,12 +2275,12 @@ fn reports_which_piece_failed_to_build() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-core --test project`
 Expected: compile error, `file not found for module project`.
 
-- [ ] **Step 3: Write the project module**
+- [x] **Step 3: Write the project module**
 
 `crates/joinwright-core/src/project.rs`:
 
@@ -2372,12 +2372,12 @@ impl Project {
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-core --test project`
 Expected: PASS, 6 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-core/src/project.rs crates/joinwright-core/src/lib.rs crates/joinwright-core/tests/project.rs
@@ -2395,7 +2395,7 @@ The cut list gives each part's cut size: its finished size minus edge banding. L
 - Modify: `crates/joinwright-output/src/lib.rs`
 - Test: `crates/joinwright-output/tests/cutlist.rs`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add to `crates/joinwright-output/src/lib.rs`:
 
@@ -2505,12 +2505,12 @@ fn rejects_banding_on_a_face() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-output`
 Expected: compile error, `file not found for module cutlist`.
 
-- [ ] **Step 3: Write the cut list**
+- [x] **Step 3: Write the cut list**
 
 `crates/joinwright-output/src/cutlist.rs`:
 
@@ -2658,12 +2658,12 @@ fn csv_field(text: &str) -> String {
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-output`
 Expected: PASS, 5 tests. If `reference_bookcase_cut_list` fails, compare line by line with the reference numbers in Task 6 before changing anything: the expected CSV is the specification.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-output/
@@ -2679,7 +2679,7 @@ The example tests check one bookcase. These check rules that must hold for every
 **Files:**
 - Test: `crates/joinwright-core/tests/carcass_props.rs`
 
-- [ ] **Step 1: Write the property tests**
+- [x] **Step 1: Write the property tests**
 
 `crates/joinwright-core/tests/carcass_props.rs`:
 
@@ -2810,12 +2810,12 @@ proptest! {
 }
 ```
 
-- [ ] **Step 2: Run the property tests**
+- [x] **Step 2: Run the property tests**
 
 Run: `cargo test -p joinwright-core --test carcass_props`
 Expected: PASS, 1 test (proptest runs 256 cases). A failure prints the smallest failing input; fix the template, not the test, unless the test's input range is wrong.
 
-- [ ] **Step 3: Run the whole workspace with lints**
+- [x] **Step 3: Run the whole workspace with lints**
 
 Run: `cargo test --workspace`
 Expected: every test passes.
@@ -2826,7 +2826,7 @@ Expected: no output. If it lists files, run `cargo fmt --all` and include the ch
 Run: `cargo clippy --workspace --all-targets -- -D warnings`
 Expected: no warnings.
 
-- [ ] **Step 4: Commit and push**
+- [x] **Step 4: Commit and push**
 
 ```bash
 git add crates/joinwright-core/tests/carcass_props.rs

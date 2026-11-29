@@ -4,15 +4,32 @@ Joinwright is a free, open-source, AI-driven furniture CAD written in Rust, for 
 
 ## Status
 
-Design phase. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md). Phase 1, a complete slice for cabinets and bookcases, is next.
+Phase 1 is under way. Its first building block, plan 1A, is done:
 
-## How it works
+- Exact lengths in whole micrometers, with no floating point.
+- A validated catalog of sheet materials, edge banding, fittings and joinery rules.
+- The furniture model: parts, connections, pieces and letter labels.
+- A parametric carcass template: sides, top and bottom, an open, grooved or applied back, fixed shelves, and adjustable shelves on a 32 mm pin grid.
+- A project file that stores only decisions and regenerates every part on load.
+- A cut list with edge banding deduction and CSV export.
+
+Next come joinery and validators, the geometry kernel, the MCP server, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
+
+## Building
+
+```
+cargo test --workspace
+```
+
+On Windows this needs the MSVC Rust toolchain and the Visual Studio C++ Build Tools.
+
+## How it will work
 
 - **The AI never does geometry.** It states intent, such as "a 1200 wide bookcase in 18 mm white melamine with a grooved back". A deterministic Rust engine computes every dimension, every hole and every assembly step.
-- **Every change is validated.** Collisions, edge distances, sheet sizes, hardware fit and shelf sag are checked on every edit. A change that breaks a rule is rejected with a clear explanation, so the AI can correct itself.
-- **Any MCP client works.** Claude, ChatGPT, Cursor, VS Code, Gemini CLI and others can drive Joinwright through its MCP server.
-- **A desktop app shows the design live.** You can watch the piece build up and adjust it by hand, and hand edits go through the same checks as AI edits.
-- **Exact geometry.** Lengths are stored as integer micrometers, and the OpenCascade kernel (through the `cadrum` crate) handles solids, STEP export and line drawings.
+- **Every change is validated.** Collisions, edge distances, sheet sizes, hardware fit and shelf sag will be checked on every edit. A change that breaks a rule is rejected with a clear explanation, so the AI can correct itself.
+- **Any MCP client works.** Claude, ChatGPT, Cursor, VS Code, Gemini CLI and others will drive Joinwright through its MCP server.
+- **A desktop app shows the design live.** You will watch the piece build up and adjust it by hand, and hand edits go through the same checks as AI edits.
+- **Exact geometry.** Lengths are stored as integer micrometers today. The OpenCascade kernel, through the `cadrum` crate, will handle solids, STEP export and line drawings.
 
 ## Planned outputs
 
@@ -40,4 +57,4 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ### Third-party notice
 
-Joinwright links the OpenCascade Technology (OCCT) kernel, licensed under the LGPL 2.1, through the `cadrum` crate. Joinwright's full source is public, so anyone can rebuild it against a modified OCCT.
+Once the geometry backend lands, Joinwright will link the OpenCascade Technology (OCCT) kernel, licensed under the LGPL 2.1, through the `cadrum` crate. Joinwright's full source is public, so anyone can rebuild it against a modified OCCT.

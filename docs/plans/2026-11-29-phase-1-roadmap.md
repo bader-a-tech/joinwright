@@ -12,6 +12,8 @@ Phase 1 is too big for one implementation plan, so I split it into seven plans. 
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
 | 1G | Desktop app with live MCP on localhost, CI, AI evaluation | The phase 1 finish line in the design doc |
 
+Progress: plan 1A is done. Review fixes went beyond its original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, CSV hardening), so the code is the source of truth where the two differ.
+
 Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is the riskiest dependency.
 
 ## Notes for later plans
@@ -27,6 +29,11 @@ Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is
 - Later: decide the migration policy before schema 2 exists. An old file should go through an explicit migration that returns the migrated project and a report of what changed, never serde defaults. Catalog updates need the same: resolve against both catalogs, show the difference, and only then rewrite `catalog_version`. Consider storing a catalog content hash so a locally edited catalog under the same version is noticed.
 - Plan 1F: the cut list has one row per part (quantity 1) so labels survive. Group identical parts later on every field except label, piece and quantity, keeping the label list. Add one column per banded edge for optimizer import, finished size, trim and saw kerf. The file writer should add a UTF-8 byte order mark for Excel, and consider a decimal-comma locale option.
 - Plan 1F: L1 and W1 are the low-coordinate edges today. Label sheets need a defined face-up view, because mirrored parts (left and right sides) can otherwise swap L1 and L2. Cut list errors should also name the piece, since labels restart at A in each piece.
+- Plan 1B: parts, connections and pieces do not reject unknown keys yet, and `edge_banding` defaults to empty, so a misspelled key loses banding. Add `deny_unknown_fields` once manual parts are stored. Also prefer rejecting boxes with swapped corners on load over normalizing them, and check that a part's thickness extent equals its material thickness.
+- Plan 1B or 1D: part and connection ids are positional, like labels, so overrides cannot key on them yet. Settle id and label stability together before the MCP server builds on them.
+- Plan 1D: `CutListRow` and the error enums are not `Serialize` and have no stable codes, which structured MCP errors will need. `Length` needs a hand-written JSON schema. The adjustable shelf error should report the snapped row and the highest valid row, so "1960 must sit between 18 and 1964" stops looking contradictory.
+- Plan 1F: the cut list CSV only names the piece, so two pieces with the same name give identical rows; add a piece id column. Restrict catalog ids to `[a-z0-9._-]` so banding cells stay unambiguous. Decide the label alphabet (I and O read like 1 and 0) before label sheets exist, because changing it later renames parts. Consider banding for exposed rear and end edges.
+- Later: template behavior is not versioned, so a template change would regenerate old jobs differently under the same schema and catalog. Add a template version or golden cut lists to the migration policy. `Length` panics on overflow only because this workspace enables release overflow checks; switch to checked arithmetic before publishing crates.
 - Plan 1B: joints carry no location yet. When joinery needs the host face, guest edge and positions, add them as `#[serde(default)]` fields so older JSON still loads.
 
 ## One change from the design
