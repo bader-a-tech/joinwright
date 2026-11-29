@@ -14,13 +14,16 @@ pub struct CutListRow {
     pub piece: String,
     pub role: Role,
     pub material: MaterialId,
+    /// Cut length: along the grain when the material has grain, otherwise the longer side.
     pub length: Length,
+    /// Cut width, across the length.
     pub width: Length,
     pub thickness: Length,
     pub quantity: u32,
     /// True when the material has grain, so the length must run along it.
     pub grain: bool,
     /// Banded edges in workshop notation, for example `("L1", pvc-2)`.
+    /// L1 and W1 are the edges on the low-coordinate side of their axis, L2 and W2 the high side.
     pub edge_banding: Vec<(String, EdgeBandId)>,
 }
 
@@ -32,8 +35,13 @@ pub enum CutListError {
     UnknownEdgeBand { label: String, band: String },
     #[error("part {label} has edge banding on a face ({direction:?}); only edges can be banded")]
     BandOnFace { label: String, direction: Direction },
+    #[error("part {label} is cut from grained material but has no grain axis along its face")]
+    GrainAxis { label: String },
+    #[error("part {label} is too small for its edge banding")]
+    BandTooThick { label: String },
 }
 
+/// Builds one row per part. Sizes are cut sizes: the finished size minus edge banding.
 pub fn cut_list(pieces: &[Piece], catalog: &Catalog) -> Result<Vec<CutListRow>, CutListError> {
     let mut rows = Vec::new();
     for piece in pieces {
@@ -60,11 +68,20 @@ fn row_for(piece: &Piece, part: &Part, catalog: &Catalog) -> Result<CutListRow, 
     }
     let has_grain = material.grain != Grain::None;
     let [a, b] = part.face_axes();
-    let (length_axis, width_axis) = match part.grain_axis {
-        Some(g) if has_grain && g == a => (a, b),
-        Some(g) if has_grain && g == b => (b, a),
-        _ if part.bounds.extent(a) >= part.bounds.extent(b) => (a, b),
-        _ => (b, a),
+    let (length_axis, width_axis) = if has_grain {
+        match part.grain_axis {
+            Some(g) if g == a => (a, b),
+            Some(g) if g == b => (b, a),
+            _ => {
+                return Err(CutListError::GrainAxis {
+                    label: part.label.clone(),
+                });
+            }
+        }
+    } else if part.bounds.extent(a) >= part.bounds.extent(b) {
+        (a, b)
+    } else {
+        (b, a)
     };
 
     let band_thickness = |direction: Direction| -> Result<Length, CutListError> {
@@ -99,13 +116,21 @@ fn row_for(piece: &Piece, part: &Part, catalog: &Catalog) -> Result<CutListRow, 
         })
         .collect();
 
+    let length = cut(length_axis)?;
+    let width = cut(width_axis)?;
+    if length <= Length::ZERO || width <= Length::ZERO {
+        return Err(CutListError::BandTooThick {
+            label: part.label.clone(),
+        });
+    }
+
     Ok(CutListRow {
         label: part.label.clone(),
         piece: piece.name.clone(),
         role: part.role,
         material: part.material.clone(),
-        length: cut(length_axis)?,
-        width: cut(width_axis)?,
+        length,
+        width,
         thickness: part.thickness(),
         quantity: 1,
         grain: has_grain,
@@ -143,8 +168,15 @@ pub fn to_csv(rows: &[CutListRow]) -> String {
     out
 }
 
+/// Quotes a text cell when needed, and neutralizes text a spreadsheet would run as a
+/// formula by prefixing a single quote (the OWASP guidance for CSV injection).
 fn csv_field(text: &str) -> String {
-    if text.contains([',', '"', '\n']) {
+    let text = if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}")
+    } else {
+        text.to_string()
+    };
+    if text.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
         text.to_string()

@@ -1,5 +1,5 @@
 use joinwright_core::catalog::Catalog;
-use joinwright_core::geometry::Direction;
+use joinwright_core::geometry::{Axis, Direction};
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::piece::PieceId;
@@ -120,6 +120,100 @@ fn rejects_banding_on_a_face() {
         Err(CutListError::BandOnFace {
             label: "A".to_string(),
             direction: Direction::PosX
+        })
+    );
+}
+
+#[test]
+fn banding_on_every_edge_uses_shop_notation() {
+    let catalog = Catalog::builtin();
+    let mut piece = reference_bookcase()
+        .build(PieceId(0), "Bookcase", &catalog)
+        .unwrap();
+    let side = &mut piece.parts[0].edge_banding;
+    side.insert(Direction::PosY, EdgeBandId::new("pvc-2"));
+    side.insert(Direction::NegZ, EdgeBandId::new("pvc-0.4"));
+    side.insert(Direction::PosZ, EdgeBandId::new("pvc-0.4"));
+    let csv = to_csv(&cut_list(&[piece], &catalog).unwrap());
+    assert_eq!(
+        csv.lines().nth(1).unwrap(),
+        "A,Bookcase,side,melamine-white-18,1999.2,296,18,1,no,L1=pvc-2;L2=pvc-2;W1=pvc-0.4;W2=pvc-0.4"
+    );
+}
+
+#[test]
+fn rejects_a_grained_part_without_a_usable_grain_axis() {
+    let catalog = Catalog::builtin();
+    let Template::Carcass(mut params) = reference_bookcase();
+    params.material = MaterialId::new("birch-ply-18");
+    let piece = Template::Carcass(params)
+        .build(PieceId(0), "Ply", &catalog)
+        .unwrap();
+    for bad in [None, Some(Axis::X)] {
+        let mut piece = piece.clone();
+        piece.parts[0].grain_axis = bad;
+        assert_eq!(
+            cut_list(&[piece], &catalog),
+            Err(CutListError::GrainAxis {
+                label: "A".to_string()
+            })
+        );
+    }
+    let csv = to_csv(&cut_list(&[piece], &catalog).unwrap());
+    assert!(csv.lines().nth(1).unwrap().contains(",yes,"));
+}
+
+#[test]
+fn rejects_banding_thicker_than_the_part() {
+    let mut catalog = Catalog::builtin();
+    let band = catalog
+        .edge_bands
+        .iter_mut()
+        .find(|e| e.id == EdgeBandId::new("pvc-2"))
+        .unwrap();
+    band.thickness = Length::mm(200);
+    let mut piece = reference_bookcase()
+        .build(PieceId(0), "Bookcase", &Catalog::builtin())
+        .unwrap();
+    piece.parts[0]
+        .edge_banding
+        .insert(Direction::PosY, EdgeBandId::new("pvc-2"));
+    assert_eq!(
+        cut_list(&[piece], &catalog),
+        Err(CutListError::BandTooThick {
+            label: "A".to_string()
+        })
+    );
+}
+
+#[test]
+fn csv_neutralizes_formulas_and_quotes_carriage_returns() {
+    let catalog = Catalog::builtin();
+    let piece = reference_bookcase()
+        .build(PieceId(0), "=1+1", &catalog)
+        .unwrap();
+    let csv = to_csv(&cut_list(&[piece], &catalog).unwrap());
+    assert!(csv.lines().nth(1).unwrap().starts_with("A,'=1+1,side,"));
+
+    let piece = reference_bookcase()
+        .build(PieceId(0), "a\rb", &catalog)
+        .unwrap();
+    let csv = to_csv(&cut_list(&[piece], &catalog).unwrap());
+    assert!(csv.contains("\"a\rb\""));
+}
+
+#[test]
+fn reports_an_unknown_material() {
+    let catalog = Catalog::builtin();
+    let mut piece = reference_bookcase()
+        .build(PieceId(0), "Bookcase", &catalog)
+        .unwrap();
+    piece.parts[0].material = MaterialId::new("oak-40");
+    assert_eq!(
+        cut_list(&[piece], &catalog),
+        Err(CutListError::UnknownMaterial {
+            label: "A".to_string(),
+            material: "oak-40".to_string()
         })
     );
 }
