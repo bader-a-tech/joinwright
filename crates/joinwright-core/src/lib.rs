@@ -1,7 +1,11 @@
 //! Furniture model, exact units and templates for Joinwright.
 
 pub mod catalog;
+pub mod connection;
 pub mod geometry;
 pub mod hardware;
+pub mod label;
 pub mod material;
+pub mod part;
+pub mod piece;
 pub mod units;

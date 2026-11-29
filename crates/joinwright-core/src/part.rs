@@ -1,0 +1,68 @@
+//! Parts of a piece of furniture.
+
+use crate::geometry::{Aabb, Axis, Direction};
+use crate::material::{EdgeBandId, MaterialId};
+use crate::units::Length;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PartId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Side,
+    Bottom,
+    Top,
+    Back,
+    FixedShelf,
+    AdjustableShelf,
+}
+
+impl Role {
+    /// The same snake case name used in JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Side => "side",
+            Role::Bottom => "bottom",
+            Role::Top => "top",
+            Role::Back => "back",
+            Role::FixedShelf => "fixed_shelf",
+            Role::AdjustableShelf => "adjustable_shelf",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Part {
+    pub id: PartId,
+    /// Stable letter label shared by the app, the label sheet and the booklet.
+    pub label: String,
+    pub role: Role,
+    pub material: MaterialId,
+    /// Finished size and position in the piece frame, edge banding included.
+    pub bounds: Aabb,
+    pub thickness_axis: Axis,
+    /// The axis the grain should run along, when the material has grain.
+    pub grain_axis: Option<Axis>,
+    /// Edge banding keyed by the outward direction of the banded edge.
+    #[serde(default)]
+    pub edge_banding: BTreeMap<Direction, EdgeBandId>,
+}
+
+impl Part {
+    pub fn thickness(&self) -> Length {
+        self.bounds.extent(self.thickness_axis)
+    }
+
+    /// The two axes that span the board's face, in X, Y, Z order.
+    pub fn face_axes(&self) -> [Axis; 2] {
+        match self.thickness_axis {
+            Axis::X => [Axis::Y, Axis::Z],
+            Axis::Y => [Axis::X, Axis::Z],
+            Axis::Z => [Axis::X, Axis::Y],
+        }
+    }
+}
