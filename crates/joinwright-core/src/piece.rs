@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct PieceId(pub u32);
 
+/// A piece of furniture. Part ids and labels are unique within a piece; templates
+/// guarantee this, and loaded pieces are checked by the validators.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Piece {
     pub id: PieceId,
@@ -130,6 +132,59 @@ mod tests {
             .insert(Direction::NegY, EdgeBandId::new("pvc-2"));
         let json = serde_json::to_value(&side).unwrap();
         assert_eq!(json["edge_banding"]["neg_y"], "pvc-2");
+    }
+
+    #[test]
+    fn edges_exclude_the_thickness_faces() {
+        let side = &two_part_piece().parts[0];
+        assert!(side.is_edge(Direction::NegY));
+        assert!(side.is_edge(Direction::PosZ));
+        assert!(!side.is_edge(Direction::PosX));
+        assert!(!side.is_edge(Direction::NegX));
+    }
+
+    #[test]
+    fn empty_piece_has_no_bounds() {
+        let piece = Piece {
+            id: PieceId(1),
+            name: "Empty".to_string(),
+            parts: vec![],
+            connections: vec![],
+        };
+        assert_eq!(piece.bounds(), None);
+    }
+
+    #[test]
+    fn piece_round_trips_through_json() {
+        let mut piece = two_part_piece();
+        piece.parts[0]
+            .edge_banding
+            .insert(Direction::NegY, EdgeBandId::new("pvc-2"));
+        let json = serde_json::to_string(&piece).unwrap();
+        let back: Piece = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, piece);
+    }
+
+    #[test]
+    fn unit_joints_serialize_as_a_bare_tag() {
+        assert_eq!(
+            serde_json::to_value(Joint::BackGroove).unwrap(),
+            serde_json::json!({ "type": "back_groove" })
+        );
+    }
+
+    #[test]
+    fn role_names_match_serde() {
+        for role in [
+            Role::Side,
+            Role::Bottom,
+            Role::Top,
+            Role::Back,
+            Role::FixedShelf,
+            Role::AdjustableShelf,
+        ] {
+            assert_eq!(serde_json::to_value(role).unwrap(), role.as_str());
+        }
     }
 
     #[test]

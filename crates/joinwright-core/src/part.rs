@@ -47,7 +47,9 @@ pub struct Part {
     pub thickness_axis: Axis,
     /// The axis the grain should run along, when the material has grain.
     pub grain_axis: Option<Axis>,
-    /// Edge banding keyed by the outward direction of the banded edge.
+    /// Edge banding keyed by the outward direction of the banded edge. Only edges can
+    /// be banded: a direction along `thickness_axis` points out of a face and is
+    /// invalid (see [`Part::is_edge`]).
     #[serde(default)]
     pub edge_banding: BTreeMap<Direction, EdgeBandId>,
 }
@@ -64,5 +66,11 @@ impl Part {
             Axis::Y => [Axis::X, Axis::Z],
             Axis::Z => [Axis::X, Axis::Y],
         }
+    }
+
+    /// True when `direction` points out of one of the board's edges rather than one of
+    /// its two faces. Edge banding is only valid on edges.
+    pub fn is_edge(&self, direction: Direction) -> bool {
+        direction.axis() != self.thickness_axis
     }
 }
