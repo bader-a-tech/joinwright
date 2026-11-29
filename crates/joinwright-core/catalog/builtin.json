@@ -24,7 +24,7 @@
   "hardware": [
     {
       "id": "cam-15", "name_key": "hardware-cam-15", "kind": "cam_lock",
-      "housing_diameter": "15", "housing_depth": "13", "housing_setback": "24",
+      "housing_diameter": "15", "housing_depth": "12", "housing_setback": "24",
       "bolt_face_hole_diameter": "5", "bolt_face_hole_depth": "11", "bolt_edge_hole_diameter": "8",
       "min_board_thickness": "16", "max_board_thickness": "19"
     },

@@ -81,6 +81,9 @@ impl HardwareKind {
     }
 }
 
+/// A catalog fitting.
+///
+/// Unknown keys are ignored here: serde cannot deny them on a flattened enum.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hardware {
     pub id: HardwareId,

@@ -29,6 +29,7 @@ pub enum Grain {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Material {
     pub id: MaterialId,
     /// Translation key for the display name.
@@ -54,6 +55,7 @@ impl EdgeBandId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EdgeBand {
     pub id: EdgeBandId,
     pub name_key: String,
