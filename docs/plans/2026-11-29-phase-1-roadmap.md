@@ -14,6 +14,11 @@ Phase 1 is too big for one implementation plan, so I split it into seven plans. 
 
 Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is the riskiest dependency.
 
+## Notes for later plans
+
+- Plan 1B: `Aabb::overlaps` ignores boxes with zero extent, so the validators need their own check that every part has a positive size on all three axes.
+- Plan 1B: `Aabb` normalizes swapped corners on load, but values near the `i64` limit still panic in `extent` and `size`, so input validation should enforce a sane size range.
+
 ## One change from the design
 
 The command layer needs the joinery compiler and the validators, and those crates depend on `joinwright-core`. So the command layer lives in its own crate, `joinwright-engine`, instead of inside core. The design doc's crate table is updated to match.

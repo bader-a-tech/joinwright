@@ -1428,7 +1428,7 @@ Add above the test module in `crates/joinwright-core/src/piece.rs`:
 //! A piece of furniture: its parts and how they connect.
 
 use crate::connection::Connection;
-use crate::geometry::{Aabb, Vec3};
+use crate::geometry::Aabb;
 use crate::part::{Part, PartId};
 use serde::{Deserialize, Serialize};
 
@@ -1457,12 +1457,7 @@ impl Piece {
     pub fn bounds(&self) -> Option<Aabb> {
         let mut boxes = self.parts.iter().map(|p| p.bounds);
         let first = boxes.next()?;
-        Some(boxes.fold(first, |acc, b| {
-            Aabb::from_corners(
-                Vec3::new(acc.min.x.min(b.min.x), acc.min.y.min(b.min.y), acc.min.z.min(b.min.z)),
-                Vec3::new(acc.max.x.max(b.max.x), acc.max.y.max(b.max.y), acc.max.z.max(b.max.z)),
-            )
-        }))
+        Some(boxes.fold(first, |acc, b| acc.union(&b)))
     }
 }
 ```
