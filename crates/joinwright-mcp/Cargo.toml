@@ -1,0 +1,28 @@
+[package]
+name = "joinwright-mcp"
+description = "The Joinwright MCP server: design casework from any AI client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+joinwright-core = { workspace = true, features = ["schema"] }
+joinwright-engine.workspace = true
+joinwright-output.workspace = true
+joinwright-check.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+rmcp = { workspace = true, features = ["client"] }
+
+[lints]
+workspace = true
