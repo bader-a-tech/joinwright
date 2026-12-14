@@ -3,7 +3,10 @@
 mod views;
 
 use joinwright_core::catalog::Catalog;
-use joinwright_engine::Engine;
+use joinwright_core::piece::PieceId;
+use joinwright_core::template::{CarcassParams, Template};
+use joinwright_engine::{Applied, Command, Engine, Rejection};
+use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
     CallToolResult, Implementation, ListResourcesResult, PaginatedRequestParams,
     ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
@@ -11,6 +14,8 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, tool, tool_handler, tool_router};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -34,6 +39,94 @@ impl JoinwrightServer {
             engine: Arc::new(Mutex::new(Engine::new(catalog))),
         }
     }
+
+    /// Runs one change on the engine and turns the outcome into a tool result.
+    async fn change(
+        &self,
+        run: impl FnOnce(&mut Engine) -> Result<Applied, Rejection>,
+    ) -> CallToolResult {
+        let outcome = run(&mut *self.engine.lock().await);
+        match outcome {
+            Ok(applied) => views::structured(&applied),
+            Err(rejection) => views::refused(&rejection),
+        }
+    }
+}
+
+/// Tool arguments, or why they could not be read. rmcp turns arguments that don't
+/// deserialize into a protocol error, which many clients never show the model; this
+/// keeps the error so the tool can return it as a tool error the model can fix. The
+/// schema is exactly that of `T`.
+struct Checked<T>(Result<T, String>);
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Checked<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Checked(
+            serde_json::from_value(value).map_err(|error| error.to_string()),
+        ))
+    }
+}
+
+impl<T: schemars::JsonSchema> schemars::JsonSchema for Checked<T> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        T::schema_name()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        T::schema_id()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        T::json_schema(generator)
+    }
+
+    fn inline_schema() -> bool {
+        T::inline_schema()
+    }
+}
+
+/// Arguments of `add_carcass`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AddCarcassArgs {
+    /// A name for the new piece, unique in the design, such as "Bookcase" or "Hall
+    /// cabinet". At most 200 characters, and not blank.
+    name: String,
+    /// The carcass to build. Lengths are millimeters, as numbers or decimal strings.
+    /// Material, edge band and hardware ids come from get_catalog.
+    carcass: CarcassParams,
+}
+
+/// Arguments of `update_carcass`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UpdateCarcassArgs {
+    /// The id of the piece to change: the `added` value add_carcass returned, or a
+    /// piece `id` from get_design. Not a part label.
+    piece_id: u32,
+    /// The complete new parameters, which replace the old ones entirely. Send every
+    /// field you want to keep, not only the ones that change: start from the
+    /// `carcass` object get_design shows for this piece.
+    carcass: CarcassParams,
+}
+
+/// Arguments of `rename_piece`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenamePieceArgs {
+    /// The id of the piece to rename, as get_design shows it.
+    piece_id: u32,
+    /// The new name: unique in the design, not blank, at most 200 characters.
+    name: String,
+}
+
+/// Arguments of `remove_piece`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RemovePieceArgs {
+    /// The id of the piece to remove, as get_design shows it. Ids are never reused.
+    piece_id: u32,
 }
 
 #[tool_router]
@@ -44,6 +137,107 @@ impl JoinwrightServer {
     async fn get_catalog(&self) -> Result<CallToolResult, McpError> {
         let engine = self.engine.lock().await;
         Ok(views::structured(engine.catalog()))
+    }
+
+    #[tool(
+        description = "Add a new carcass (a box of two sides, top, bottom, optional back and shelves) to the design. Returns the new piece's id in `added`, which update_carcass, rename_piece and remove_piece take, and every part it created by label. A refused carcass leaves the design unchanged; read the error's code and message, fix the parameters and call again."
+    )]
+    async fn add_carcass(
+        &self,
+        Parameters(Checked(args)): Parameters<Checked<AddCarcassArgs>>,
+    ) -> CallToolResult {
+        let args = match args {
+            Ok(args) => args,
+            Err(error) => return views::invalid_arguments(&error),
+        };
+        self.change(|engine| {
+            engine.apply(Command::AddPiece {
+                name: args.name,
+                template: Template::Carcass(args.carcass),
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Replace the parameters of an existing carcass, for example to change its size, shelves or back. The whole carcass is rebuilt and checked; the result lists every part that was added, removed, moved, resized or modified. A refused change leaves the design unchanged."
+    )]
+    async fn update_carcass(
+        &self,
+        Parameters(Checked(args)): Parameters<Checked<UpdateCarcassArgs>>,
+    ) -> CallToolResult {
+        let args = match args {
+            Ok(args) => args,
+            Err(error) => return views::invalid_arguments(&error),
+        };
+        self.change(|engine| {
+            engine.apply(Command::UpdatePiece {
+                piece: PieceId(args.piece_id),
+                template: Template::Carcass(args.carcass),
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Give a piece a new name. Names are unique in the design, so a name another piece already has is refused with NAME_TAKEN. The parts and their labels do not change."
+    )]
+    async fn rename_piece(
+        &self,
+        Parameters(Checked(args)): Parameters<Checked<RenamePieceArgs>>,
+    ) -> CallToolResult {
+        let args = match args {
+            Ok(args) => args,
+            Err(error) => return views::invalid_arguments(&error),
+        };
+        self.change(|engine| {
+            engine.apply(Command::RenamePiece {
+                piece: PieceId(args.piece_id),
+                name: args.name,
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Remove a piece and all its parts from the design. Use undo to bring it back. Its id is never given to another piece."
+    )]
+    async fn remove_piece(
+        &self,
+        Parameters(Checked(args)): Parameters<Checked<RemovePieceArgs>>,
+    ) -> CallToolResult {
+        let args = match args {
+            Ok(args) => args,
+            Err(error) => return views::invalid_arguments(&error),
+        };
+        self.change(|engine| {
+            engine.apply(Command::RemovePiece {
+                piece: PieceId(args.piece_id),
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Step back to the design before the last kept change (add, update, rename or remove), and list the parts that changed. Refused with NOTHING_TO_UNDO when there is no history."
+    )]
+    async fn undo(&self) -> CallToolResult {
+        self.change(Engine::undo).await
+    }
+
+    #[tool(
+        description = "Step forward again after undo, and list the parts that changed. Refused with NOTHING_TO_REDO when nothing was undone, or after a new change since the undo."
+    )]
+    async fn redo(&self) -> CallToolResult {
+        self.change(Engine::redo).await
+    }
+
+    #[tool(
+        description = "The whole current design: its revision, and every piece with its id, name, template parameters exactly as stored, and every part with its label, role, material, size and position in millimeters, and its banded edges. Read this before update_carcass to get the parameters to change, and after changes to see the result."
+    )]
+    async fn get_design(&self) -> CallToolResult {
+        let engine = self.engine.lock().await;
+        views::structured(&views::design(&engine))
     }
 }
 
