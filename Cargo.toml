@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/joinwright-check", "crates/joinwright-core", "crates/joinwright-joinery", "crates/joinwright-output"]
+members = ["crates/joinwright-check", "crates/joinwright-core", "crates/joinwright-engine", "crates/joinwright-joinery", "crates/joinwright-output"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ authors = ["Bader Aldoseri"]
 [workspace.dependencies]
 joinwright-check = { path = "crates/joinwright-check" }
 joinwright-core = { path = "crates/joinwright-core" }
+joinwright-engine = { path = "crates/joinwright-engine" }
 joinwright-joinery = { path = "crates/joinwright-joinery" }
 joinwright-output = { path = "crates/joinwright-output" }
 serde = { version = "1", features = ["derive"] }

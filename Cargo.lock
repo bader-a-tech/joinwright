@@ -186,6 +186,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "joinwright-engine"
+version = "0.1.0"
+dependencies = [
+ "joinwright-check",
+ "joinwright-core",
+ "joinwright-joinery",
+ "joinwright-output",
+ "thiserror",
+]
+
+[[package]]
 name = "joinwright-joinery"
 version = "0.1.0"
 dependencies = [

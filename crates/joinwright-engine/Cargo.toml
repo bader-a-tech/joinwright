@@ -1,0 +1,19 @@
+[package]
+name = "joinwright-engine"
+description = "The Joinwright command layer: every change rebuilt, compiled and validated"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+joinwright-check.workspace = true
+joinwright-core.workspace = true
+joinwright-joinery.workspace = true
+joinwright-output.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
