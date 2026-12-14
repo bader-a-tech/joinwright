@@ -1,6 +1,8 @@
 //! Validators: check compiled pieces against the catalog and report every problem.
 
+mod collisions;
 mod connectivity;
+mod holes;
 mod report;
 mod sheets;
 mod structure;
@@ -22,6 +24,8 @@ pub fn validate(pieces: &[Piece], catalog: &Catalog) -> Report {
         }
         sheets::check(piece, catalog, &mut issues);
         connectivity::check(piece, &mut issues);
+        collisions::check(piece, &mut issues);
+        holes::check(piece, &catalog.rules, &mut issues);
     }
     Report { issues }
 }
