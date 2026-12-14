@@ -1,13 +1,16 @@
 #![allow(dead_code)]
 
-use joinwright_core::catalog::Catalog;
+use joinwright_core::catalog::{Catalog, Rules};
+use joinwright_core::connection::ConnectionId;
+use joinwright_core::feature::{Feature, Hole, HoleKind};
 use joinwright_core::geometry::Vec3;
-use joinwright_core::hardware::HardwareId;
+use joinwright_core::hardware::{HardwareId, HardwareKind};
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::part::Part;
 use joinwright_core::piece::{Piece, PieceId};
 use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
 use joinwright_core::units::Length;
+use joinwright_joinery::{JointContext, Placed, edge_to_face, facing};
 
 /// The reference bookcase from plan 1A.
 pub fn bookcase() -> CarcassParams {
@@ -55,4 +58,71 @@ pub fn part<'a>(piece: &'a Piece, label: &str) -> &'a Part {
 
 pub fn at(x: i64, y: i64, z: i64) -> Vec3 {
     Vec3::mm(x, y, z)
+}
+
+/// The middle of the piece's bounding box.
+pub fn center(piece: &Piece) -> Vec3 {
+    let b = piece.bounds().expect("a piece with parts");
+    Vec3::new(
+        b.min.x + (b.max.x - b.min.x) / 2,
+        b.min.y + (b.max.y - b.min.y) / 2,
+        b.min.z + (b.max.z - b.min.z) / 2,
+    )
+}
+
+/// The joint between two parts that meet edge to face.
+pub fn edge_context<'a>(
+    piece: &'a Piece,
+    host: &str,
+    guest: &str,
+    rules: &'a Rules,
+) -> JointContext<'a> {
+    let (h, g) = (part(piece, host), part(piece, guest));
+    JointContext {
+        connection: ConnectionId(0),
+        host: h,
+        guest: g,
+        frame: edge_to_face(h, g).expect("parts meet edge to face"),
+        rules,
+        piece_center: center(piece),
+    }
+}
+
+/// The joint between a host and a guest beside its face.
+pub fn facing_context<'a>(
+    piece: &'a Piece,
+    host: &str,
+    guest: &str,
+    rules: &'a Rules,
+) -> JointContext<'a> {
+    let (h, g) = (part(piece, host), part(piece, guest));
+    JointContext {
+        connection: ConnectionId(0),
+        host: h,
+        guest: g,
+        frame: facing(h, g).expect("guest faces the host"),
+        rules,
+        piece_center: center(piece),
+    }
+}
+
+pub fn kind<'a>(catalog: &'a Catalog, id: &str) -> &'a HardwareKind {
+    &catalog
+        .hardware(&HardwareId::new(id))
+        .expect("built-in hardware")
+        .kind
+}
+
+pub fn holes(placed: &[Placed], kind: HoleKind) -> Vec<Hole> {
+    placed
+        .iter()
+        .filter_map(|p| match &p.feature {
+            Feature::Hole(hole) if hole.kind == kind => Some(hole.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn entries(holes: &[Hole]) -> Vec<Vec3> {
+    holes.iter().map(|hole| hole.entry).collect()
 }
