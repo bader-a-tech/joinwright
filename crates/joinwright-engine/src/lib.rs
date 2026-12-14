@@ -9,9 +9,12 @@ pub use changes::{Change, ChangeKind};
 use joinwright_check::{Issue, Report, validate};
 use joinwright_core::catalog::Catalog;
 use joinwright_core::piece::{Piece, PieceId};
-use joinwright_core::project::{PieceSpec, Project};
+use joinwright_core::project::{PieceSpec, Project, SCHEMA_VERSION};
 use joinwright_core::template::{Template, TemplateError};
 use joinwright_joinery::{JoineryError, compile};
+use joinwright_output::cutlist::{CutListError, CutListRow, cut_list};
+use joinwright_output::hardware::{HardwareListError, HardwareRow, hardware_list};
+use std::collections::BTreeSet;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +42,12 @@ pub enum Rejection {
     UnknownPiece(PieceId),
     #[error("the project was designed with catalog {project}, but catalog {loaded} is loaded")]
     CatalogMismatch { project: String, loaded: String },
+    #[error("two pieces share id {}", .0 .0)]
+    DuplicatePieceId(PieceId),
+    #[error("project schema {found} is not one this build supports (1 to {supported})")]
+    UnsupportedSchema { found: u32, supported: u32 },
+    #[error("the saved design no longer passes its checks: {0}")]
+    HistoryInvalid(String),
     #[error("piece {piece:?}: {source}")]
     Template {
         piece: String,
@@ -112,6 +121,74 @@ impl Engine {
         Ok(self.replace(pieces, report, added))
     }
 
+    /// Steps back to the design before the last kept change.
+    pub fn undo(&mut self) -> Result<Applied, Rejection> {
+        let previous = self.undo.pop().ok_or(Rejection::NothingToUndo)?;
+        self.restore(previous, Direction::Back)
+    }
+
+    /// Steps forward again after an undo.
+    pub fn redo(&mut self) -> Result<Applied, Rejection> {
+        let next = self.redo.pop().ok_or(Rejection::NothingToRedo)?;
+        self.restore(next, Direction::Forward)
+    }
+
+    /// Makes a project from the history current. It was valid when it was kept, so a
+    /// failure here is a bug; the entry goes back on its stack and nothing changes.
+    fn restore(&mut self, project: Project, direction: Direction) -> Result<Applied, Rejection> {
+        let (pieces, report) = match evaluate(&project, &self.catalog) {
+            Ok(result) => result,
+            Err(rejection) => {
+                match direction {
+                    Direction::Back => self.undo.push(project),
+                    Direction::Forward => self.redo.push(project),
+                }
+                return Err(Rejection::HistoryInvalid(rejection.to_string()));
+            }
+        };
+        let current = std::mem::replace(&mut self.project, project);
+        match direction {
+            Direction::Back => self.redo.push(current),
+            Direction::Forward => self.undo.push(current),
+        }
+        Ok(self.replace(pieces, report, None))
+    }
+
+    /// Replaces the whole design with a loaded project and clears the history.
+    pub fn load(&mut self, project: Project) -> Result<Applied, Rejection> {
+        if project.schema_version == 0 || project.schema_version > SCHEMA_VERSION {
+            return Err(Rejection::UnsupportedSchema {
+                found: project.schema_version,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        if project.catalog_version != self.catalog.version {
+            return Err(Rejection::CatalogMismatch {
+                project: project.catalog_version,
+                loaded: self.catalog.version.clone(),
+            });
+        }
+        let mut seen = BTreeSet::new();
+        if let Some(spec) = project.pieces.iter().find(|spec| !seen.insert(spec.id)) {
+            return Err(Rejection::DuplicatePieceId(spec.id));
+        }
+        let (pieces, report) = evaluate(&project, &self.catalog)?;
+        self.project = project;
+        self.undo.clear();
+        self.redo.clear();
+        Ok(self.replace(pieces, report, None))
+    }
+
+    /// The cut list of the current, compiled pieces.
+    pub fn cut_list(&self) -> Result<Vec<CutListRow>, CutListError> {
+        cut_list(&self.pieces, &self.catalog)
+    }
+
+    /// The hardware list of the current, compiled pieces.
+    pub fn hardware_list(&self) -> Result<Vec<HardwareRow>, HardwareListError> {
+        hardware_list(&self.pieces, &self.catalog)
+    }
+
     fn replace(&mut self, pieces: Vec<Piece>, report: Report, added: Option<PieceId>) -> Applied {
         let changes = changes::diff(&self.pieces, &pieces);
         self.pieces = pieces;
@@ -123,6 +200,13 @@ impl Engine {
             warnings: report.issues,
         }
     }
+}
+
+/// Which way through the history a restore goes.
+#[derive(Clone, Copy)]
+enum Direction {
+    Back,
+    Forward,
 }
 
 fn edit(project: &mut Project, command: Command) -> Result<Option<PieceId>, Rejection> {
@@ -222,6 +306,61 @@ mod tests {
     fn compiled_bookcase(catalog: &Catalog) -> Piece {
         let built = bookcase().build(PieceId(0), "Bookcase", catalog).unwrap();
         compile(&built, catalog).unwrap()
+    }
+
+    /// Everything a failed restore must leave as it was.
+    fn state(engine: &Engine) -> (Project, Vec<Piece>, u64, Vec<Project>, Vec<Project>) {
+        (
+            engine.project.clone(),
+            engine.pieces.clone(),
+            engine.revision,
+            engine.undo.clone(),
+            engine.redo.clone(),
+        )
+    }
+
+    /// A bookcase, then the same bookcase widened, with the back's material then
+    /// taken out of the catalog so no saved design builds any more.
+    fn engine_with_a_broken_catalog(undo_once: bool) -> Engine {
+        let mut engine = Engine::new(Catalog::builtin());
+        engine
+            .apply(Command::AddPiece {
+                name: "Bookcase".to_string(),
+                template: bookcase(),
+            })
+            .unwrap();
+        let Template::Carcass(mut params) = bookcase();
+        params.width = Length::mm(900);
+        engine
+            .apply(Command::UpdatePiece {
+                piece: PieceId(0),
+                template: Template::Carcass(params),
+            })
+            .unwrap();
+        if undo_once {
+            engine.undo().unwrap();
+        }
+        engine.catalog.materials.retain(|m| m.id.0 != "hdf-3");
+        engine
+    }
+
+    #[test]
+    fn a_failed_undo_changes_nothing() {
+        let mut engine = engine_with_a_broken_catalog(false);
+        let before = state(&engine);
+        assert!(matches!(engine.undo(), Err(Rejection::HistoryInvalid(_))));
+        assert_eq!(state(&engine), before);
+        assert_eq!(before.3.len(), 2);
+        assert!(before.4.is_empty());
+    }
+
+    #[test]
+    fn a_failed_redo_changes_nothing() {
+        let mut engine = engine_with_a_broken_catalog(true);
+        let before = state(&engine);
+        assert!(matches!(engine.redo(), Err(Rejection::HistoryInvalid(_))));
+        assert_eq!(state(&engine), before);
+        assert_eq!((before.3.len(), before.4.len()), (1, 1));
     }
 
     #[test]
