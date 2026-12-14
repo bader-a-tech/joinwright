@@ -10,9 +10,13 @@ use crate::units::Length;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// A parametric template that builds a piece, chosen by `template`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "template", rename_all = "snake_case")]
 pub enum Template {
+    /// A box of two sides, a top, a bottom, an optional back and shelves: the base of
+    /// cabinets, bookcases and wardrobes.
     Carcass(CarcassParams),
 }
 

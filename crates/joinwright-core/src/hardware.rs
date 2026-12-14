@@ -3,7 +3,9 @@
 use crate::units::Length;
 use serde::{Deserialize, Serialize};
 
+/// The id of a fitting in the catalog, such as "cam-15" or "shelf-pin-5".
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct HardwareId(pub String);
 

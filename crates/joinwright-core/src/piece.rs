@@ -5,7 +5,9 @@ use crate::geometry::Aabb;
 use crate::part::{Part, PartId};
 use serde::{Deserialize, Serialize};
 
+/// The id of a piece in the project. The engine gives each new piece the next unused id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct PieceId(pub u32);
 

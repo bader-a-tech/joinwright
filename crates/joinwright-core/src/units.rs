@@ -110,10 +110,64 @@ impl Serialize for Length {
     }
 }
 
+/// Reads millimeters from a decimal string or a number. A number is turned into its
+/// shortest decimal text and parsed exactly like a string, so `18.5` is exactly 18.5 mm.
+struct LengthVisitor;
+
+impl LengthVisitor {
+    fn parse<E: serde::de::Error>(text: &str) -> Result<Length, E> {
+        Length::parse_mm(text).map_err(E::custom)
+    }
+}
+
+impl serde::de::Visitor<'_> for LengthVisitor {
+    type Value = Length;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("millimeters as a number or a decimal string, such as 18 or \"18.5\"")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Length, E> {
+        Self::parse(value)
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<Length, E> {
+        Self::parse(&value.to_string())
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Length, E> {
+        Self::parse(&value.to_string())
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, value: f64) -> Result<Length, E> {
+        if !value.is_finite() {
+            return Err(E::custom(format!("length {value} is not a finite number")));
+        }
+        // Rust prints the shortest text that reads back as the same float.
+        Self::parse(&format!("{value}"))
+    }
+}
+
 impl<'de> Deserialize<'de> for Length {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        Length::parse_mm(&text).map_err(serde::de::Error::custom)
+        deserializer.deserialize_any(LengthVisitor)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Length {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Length".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "Millimeters, exact to 1 micrometer: a number such as 18 or 18.5, or the same as a string.",
+            "oneOf": [
+                { "type": "number" },
+                { "type": "string", "pattern": "^\\s*-?([0-9]+\\.?[0-9]*|\\.[0-9]+)\\s*$" }
+            ]
+        })
     }
 }
 
@@ -253,7 +307,28 @@ mod tests {
         assert_eq!(json, "\"18.5\"");
         let back: Length = serde_json::from_str("\"18.5\"").unwrap();
         assert_eq!(back, Length::from_um(18_500));
-        assert!(serde_json::from_str::<Length>("18.5").is_err());
+    }
+
+    #[test]
+    fn lengths_accept_json_numbers() {
+        let parse = |json: &str| serde_json::from_str::<Length>(json);
+        assert_eq!(parse("18").unwrap(), Length::mm(18));
+        assert_eq!(parse("18.5").unwrap(), Length::tenth_mm(185));
+        assert_eq!(parse("-3").unwrap(), Length::mm(-3));
+        assert_eq!(parse("\"18.5\"").unwrap(), Length::tenth_mm(185));
+        assert!(
+            parse("0.0005")
+                .unwrap_err()
+                .to_string()
+                .contains("more precise")
+        );
+        assert!(parse("1e30").unwrap_err().to_string().contains("too large"));
+        assert!(parse("true").is_err());
+        // Still written as a string.
+        assert_eq!(
+            serde_json::to_string(&Length::tenth_mm(185)).unwrap(),
+            "\"18.5\""
+        );
     }
 
     #[test]

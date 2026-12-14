@@ -13,55 +13,109 @@ use crate::units::Length;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// How the top and bottom meet the sides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TopBottomStyle {
-    /// Top and bottom sit between the sides, and the sides run full height.
+    /// Top and bottom sit between the sides, and the sides run the full height. The
+    /// usual choice for wall and base cabinets.
     BetweenSides,
-    /// Top and bottom run full width, and the sides sit between them.
+    /// Top and bottom run the full width, and the sides sit between them, so the top
+    /// and bottom edges show at the sides.
     OverSides,
 }
 
+/// The back of the carcass, chosen by `style`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "style", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BackStyle {
+    /// No back panel.
     Open,
-    /// A thin panel that slides into grooves in the sides, top and bottom.
+    /// A thin panel, such as "hdf-3", that slides into grooves in the sides, top and
+    /// bottom near the rear edge. Shelves stop in front of it. The carcass material
+    /// must be thick enough to take the groove.
     Grooved {
+        /// Catalog material of the back panel, usually a thin board such as "hdf-3".
         material: MaterialId,
     },
-    /// A panel screwed over the rear edges. The box gets shallower by its thickness.
+    /// A panel screwed over the rear edges, covering the full width and height. The
+    /// box gets shallower by the back's thickness, so `depth` stays the overall depth.
     Applied {
+        /// Catalog material of the back panel, usually a thin board such as "hdf-3".
         material: MaterialId,
+        /// Catalog screw that fixes the back; it must be longer than the back is thick.
         screw: HardwareId,
     },
 }
 
+/// The fittings that join the sides to the top, bottom and fixed shelves, chosen by `type`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Connector {
-    CamDowel { cam: HardwareId, dowel: HardwareId },
-    Confirmat { screw: HardwareId },
+    /// Knock-down cam locks paired with wooden dowels. Nothing shows on the outside,
+    /// and the cam housings need open space in front of them.
+    CamDowel {
+        /// Catalog cam lock, such as "cam-15". The board must lie in its thickness range.
+        cam: HardwareId,
+        /// Catalog dowel, such as "dowel-8x30".
+        dowel: HardwareId,
+    },
+    /// One-piece confirmat screws driven through the sides. Strong and simple, but
+    /// the screw heads show on the outside.
+    Confirmat {
+        /// Catalog confirmat screw, such as "confirmat-7x50". The board must lie in its
+        /// thickness range.
+        screw: HardwareId,
+    },
 }
 
+/// A carcass: two sides, a top, a bottom, an optional back and shelves. Every length
+/// is in millimeters, measured from the carcass's own origin: x runs across the
+/// width from the left side, y runs from the front edge toward the back, and z runs
+/// up from the floor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CarcassParams {
+    /// Outside width of the carcass in millimeters, side to side. At least twice the
+    /// board thickness plus 100.
     pub width: Length,
+    /// Outside height of the carcass in millimeters, floor to top. At least twice the
+    /// board thickness plus 100.
     pub height: Length,
+    /// Outside depth of the carcass in millimeters, front edge to back face, including
+    /// an applied back. At least 100, and more with a back.
     pub depth: Length,
+    /// Catalog material of the sides, top, bottom and shelves, such as
+    /// "melamine-white-18". Its thickness is the board thickness every other rule uses.
     pub material: MaterialId,
+    /// Whether the top and bottom sit between the sides or over them.
     pub top_bottom: TopBottomStyle,
+    /// The back panel, if any.
     pub back: BackStyle,
+    /// The fittings that join the sides to the top, bottom and fixed shelves.
     pub connector: Connector,
+    /// Catalog edge band, such as "pvc-2", for the front edge of every panel except
+    /// the back. Leave it out or set it to null for no banding.
     #[serde(default)]
     pub front_edge_band: Option<EdgeBandId>,
-    /// Heights of fixed shelf undersides above the floor.
+    /// Heights of fixed shelf undersides above the floor, in millimeters, in any order.
+    /// Each must lie between the top face of the bottom (the board thickness) and the
+    /// height minus two board thicknesses. Fixed shelves are joined with the connector,
+    /// so they may not crowd each other, the top, the bottom or their fittings.
     #[serde(default)]
     pub fixed_shelves: Vec<Length>,
-    /// Requested heights of adjustable shelf undersides. Each snaps to the nearest pin position.
+    /// Requested heights of adjustable shelf undersides above the floor, in millimeters.
+    /// Each snaps to the nearest pin row of the catalog's System 32 grid (rows every
+    /// 32 mm in the built-in catalog), and no two may snap to the same row. The shelves
+    /// rest on `shelf_pin` and are a little shorter than the inside width.
     #[serde(default)]
     pub adjustable_shelves: Vec<Length>,
+    /// Catalog shelf pin that carries the adjustable shelves. Defaults to "shelf-pin-5"
+    /// and is only used when there are adjustable shelves.
     #[serde(default = "default_shelf_pin")]
     pub shelf_pin: HardwareId,
 }

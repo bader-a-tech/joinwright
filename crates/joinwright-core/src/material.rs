@@ -3,7 +3,9 @@
 use crate::units::Length;
 use serde::{Deserialize, Serialize};
 
+/// The id of a sheet material in the catalog, such as "melamine-white-18".
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct MaterialId(pub String);
 
@@ -44,7 +46,9 @@ pub struct Material {
     pub density_kg_m3: u32,
 }
 
+/// The id of an edge band in the catalog, such as "pvc-2".
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct EdgeBandId(pub String);
 
