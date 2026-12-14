@@ -34,6 +34,13 @@ fn back(choice: u8) -> BackStyle {
 }
 
 proptest! {
+    // Crowded shelves are refused often, so allow more rejects than the default for
+    // long runs.
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 100_000,
+        ..ProptestConfig::default()
+    })]
+
     /// Every carcass the template accepts must also produce a cut list.
     #[test]
     fn every_accepted_carcass_has_a_cut_list(

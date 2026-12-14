@@ -16,6 +16,24 @@ pub enum Template {
     Carcass(CarcassParams),
 }
 
+/// What two crowded panels would share on the sides of a carcass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Crowding {
+    /// The inside face: the panels themselves, pin holes or cam housings.
+    Faces,
+    /// Holes drilled inside the sides for the fittings.
+    Fittings,
+}
+
+impl std::fmt::Display for Crowding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Crowding::Faces => "panel faces",
+            Crowding::Fittings => "fittings",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TemplateError {
     #[error("unknown material {0:?}")]
@@ -51,13 +69,17 @@ pub enum TemplateError {
     #[error("two adjustable shelves snap to the same pin row at {row} mm")]
     AdjustableShelvesShareRow { row: Length },
     #[error(
-        "{first} and {second} are too close: on the sides, their panels or fittings would overlap between {from} and {to} mm"
+        "{first} and {second} are too close: on the sides, their {kind} would overlap between {from} and {to} mm; the nearest height clear of {first} for {second} is {clear_at} mm"
     )]
     ShelvesTooClose {
         first: String,
         second: String,
+        kind: Crowding,
         from: Length,
         to: Length,
+        /// The nearest underside height for `second` that clears `first`. It does not
+        /// look at other panels or the pin grid.
+        clear_at: Length,
     },
     #[error(
         "{covered} has cam housings in its face at {face} mm, and {by} comes within {needed} mm of that face, too close to fit the cams"

@@ -1,6 +1,6 @@
 //! The carcass template: two sides, a top, a bottom, an optional back and shelves.
 
-use super::TemplateError;
+use super::{Crowding, TemplateError};
 use crate::catalog::{Catalog, Rules};
 use crate::connection::{Connection, ConnectionId, Joint};
 use crate::geometry::{Aabb, Axis, Direction, Vec3};
@@ -166,13 +166,13 @@ pub(super) fn build(
             snapped.push(z);
         }
     }
-    let requested_order = snapped.clone();
+    let panels = horizontal_panels(p, t, &snapped);
     snapped.sort();
     if let Some(pair) = snapped.windows(2).find(|pair| pair[0] == pair[1]) {
         return Err(TemplateError::AdjustableShelvesShareRow { row: pair[0] });
     }
-    check_shelf_room(p, t, &requested_order, pin_hole, catalog)?;
-    check_housings_open(p, t, &requested_order, catalog)?;
+    check_shelf_room(p, t, &panels, pin_hole, catalog)?;
+    check_housings_open(p, t, &panels, catalog)?;
 
     let mut b = Builder::new(id, name, p.front_edge_band.clone());
 
@@ -557,84 +557,134 @@ fn fitting_reach(
     })
 }
 
-/// A range of height on the sides, from low to high.
+/// A range of height, from low to high.
 type Span = (Length, Length);
-
-/// What a horizontal panel takes up on the sides: the stretch of the inside face it
-/// covers or needs open, and the stretch its holes are drilled in.
-struct Band {
-    name: String,
-    face: Option<Span>,
-    holes: Span,
-}
 
 fn overlap(a: Span, b: Span) -> Option<Span> {
     (a.0 < b.1 && b.0 < a.1).then(|| (a.0.max(b.0), a.1.min(b.1)))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Bottom,
+    Top,
+    Fixed,
+    Adjustable,
+}
+
+/// A horizontal panel: the bottom, the top or a shelf, by name and underside.
+struct Panel {
+    name: String,
+    level: Level,
+    z: Length,
+}
+
+/// The bottom, the top, the fixed shelves and the adjustable shelves, in that order.
+/// `adjustable` holds adjustable shelf undersides snapped to the pin grid, in the
+/// order they were requested, so names keep the requested index.
+fn horizontal_panels(p: &CarcassParams, t: Length, adjustable: &[Length]) -> Vec<Panel> {
+    let panel = |name: String, level, z| Panel { name, level, z };
+    let mut panels = vec![
+        panel("the bottom".to_string(), Level::Bottom, Length::ZERO),
+        panel("the top".to_string(), Level::Top, p.height - t),
+    ];
+    for (index, &z) in p.fixed_shelves.iter().enumerate() {
+        panels.push(panel(
+            format!("fixed shelf {index} at {z} mm"),
+            Level::Fixed,
+            z,
+        ));
+    }
+    for (index, &z) in adjustable.iter().enumerate() {
+        let name = format!("adjustable shelf {index} at {z} mm on the pin grid");
+        panels.push(panel(name, Level::Adjustable, z));
+    }
+    panels
+}
+
+/// What a horizontal panel takes up on the sides: the stretch of the inside face it
+/// covers or needs open, and the stretch its holes are drilled in.
+struct Band {
+    face: Option<Span>,
+    holes: Span,
+}
+
+fn side_band(panel: &Panel, p: &CarcassParams, t: Length, reach: &Reach, pin: Length) -> Band {
+    let (z, h) = (panel.z, p.height);
+    let over = p.top_bottom == TopBottomStyle::OverSides;
+    match panel.level {
+        Level::Bottom if over => Band {
+            face: reach.open_at_end.map(|(near, far)| (t + near, t + far)),
+            holes: (t, t + reach.into_end),
+        },
+        Level::Top if over => Band {
+            face: reach
+                .open_at_end
+                .map(|(near, far)| (h - t - far, h - t - near)),
+            holes: (h - t - reach.into_end, h - t),
+        },
+        Level::Adjustable => Band {
+            face: Some((z - pin, z + t)),
+            holes: (z - pin, z),
+        },
+        _ => {
+            let middle = z + t / 2;
+            Band {
+                face: Some((z, z + t)),
+                holes: (middle - reach.across, middle + reach.across),
+            }
+        }
+    }
+}
+
+/// The smallest move of `b` up or down that clears both of its stretches from `a`'s.
+fn nearest_clear_shift(a: &Band, b: &Band) -> Length {
+    let mut pairs = vec![(a.holes, b.holes)];
+    pairs.extend(a.face.zip(b.face));
+    let blocked = |s: Length| pairs.iter().any(|&(x, y)| x.0 < y.1 + s && y.0 + s < x.1);
+    let mut shifts: Vec<Length> = pairs
+        .iter()
+        .flat_map(|&(x, y)| [x.1 - y.0, x.0 - y.1])
+        .collect();
+    shifts.sort_by_key(|s| s.um().abs());
+    shifts
+        .into_iter()
+        .find(|&s| !blocked(s))
+        .expect("moving above every stretch clears them all")
+}
+
 /// Rejects shelves that crowd each other, the top or the bottom. Two panels may not
-/// share any stretch of a side's inside face, or panels collide, a shelf covers a cam
-/// housing or a pin hole, or pin holes open into another panel's end. Nor may their
-/// holes share any stretch of height, or they run into each other inside the side.
-/// `snapped` holds adjustable shelf heights in the order they were requested.
+/// share any stretch of a side's inside face: they would collide, or one would cover
+/// a cam housing or pin hole of the other. Nor may their holes share any stretch of
+/// height, or they run into each other inside the side.
 fn check_shelf_room(
     p: &CarcassParams,
     t: Length,
-    snapped: &[Length],
+    panels: &[Panel],
     pin_hole: Length,
     catalog: &Catalog,
 ) -> Result<(), TemplateError> {
     let reach = fitting_reach(&p.connector, t, catalog)?;
-    let joined = |name: String, z: Length| {
-        let middle = z + t / 2;
-        Band {
-            name,
-            face: Some((z, z + t)),
-            holes: (middle - reach.across, middle + reach.across),
-        }
-    };
-    let h = p.height;
-    let mut bands = match p.top_bottom {
-        TopBottomStyle::BetweenSides => vec![
-            joined("the bottom".to_string(), Length::ZERO),
-            joined("the top".to_string(), h - t),
-        ],
-        TopBottomStyle::OverSides => vec![
-            Band {
-                name: "the bottom".to_string(),
-                face: reach.open_at_end.map(|(near, far)| (t + near, t + far)),
-                holes: (t, t + reach.into_end),
-            },
-            Band {
-                name: "the top".to_string(),
-                face: reach
-                    .open_at_end
-                    .map(|(near, far)| (h - t - far, h - t - near)),
-                holes: (h - t - reach.into_end, h - t),
-            },
-        ],
-    };
-    for (index, &z) in p.fixed_shelves.iter().enumerate() {
-        bands.push(joined(format!("fixed shelf {index} at {z} mm"), z));
-    }
-    for (index, &z) in snapped.iter().enumerate() {
-        bands.push(Band {
-            name: format!("adjustable shelf {index} at {z} mm on the pin grid"),
-            face: Some((z - pin_hole, z + t)),
-            holes: (z - pin_hole, z),
-        });
-    }
+    let bands: Vec<Band> = panels
+        .iter()
+        .map(|panel| side_band(panel, p, t, &reach, pin_hole))
+        .collect();
     for (i, a) in bands.iter().enumerate() {
-        for b in &bands[i + 1..] {
+        for (j, b) in bands.iter().enumerate().skip(i + 1) {
             let faces = a.face.zip(b.face).and_then(|(x, y)| overlap(x, y));
-            if let Some((from, to)) = faces.or_else(|| overlap(a.holes, b.holes)) {
-                return Err(TemplateError::ShelvesTooClose {
-                    first: a.name.clone(),
-                    second: b.name.clone(),
-                    from,
-                    to,
-                });
-            }
+            let (kind, (from, to)) = match (faces, overlap(a.holes, b.holes)) {
+                (Some(span), _) => (Crowding::Faces, span),
+                (None, Some(span)) => (Crowding::Fittings, span),
+                (None, None) => continue,
+            };
+            return Err(TemplateError::ShelvesTooClose {
+                first: panels[i].name.clone(),
+                second: panels[j].name.clone(),
+                kind,
+                from,
+                to,
+                clear_at: panels[j].z + nearest_clear_shift(a, b),
+            });
         }
     }
     Ok(())
@@ -642,14 +692,13 @@ fn check_shelf_room(
 
 /// Rejects panels that cover the cam housings in another panel's face. A horizontal
 /// panel joined to the sides by cams has its housings in the face that looks toward
-/// the middle of the carcass: its top face if it sits in the lower half, its
-/// underside otherwise. The cams go in through that face, so no other panel may come
-/// closer to it than the housing is deep. `snapped` holds adjustable shelf heights in
-/// the order they were requested.
+/// the middle of the carcass: its top face if its middle is at or below the middle
+/// of the carcass, its underside otherwise. The cams go in through that face, so no
+/// other panel may come closer to it than the housing is deep.
 fn check_housings_open(
     p: &CarcassParams,
     t: Length,
-    snapped: &[Length],
+    panels: &[Panel],
     catalog: &Catalog,
 ) -> Result<(), TemplateError> {
     let Connector::CamDowel { cam, .. } = &p.connector else {
@@ -659,45 +708,33 @@ fn check_housings_open(
         unreachable!("hardware_kind already checked the kind");
     };
     let needed = cam.housing_depth;
-    let h = p.height;
-    let middle = h / 2;
-
-    // Every horizontal panel, by name and underside, and whether it holds cams.
     let between = p.top_bottom == TopBottomStyle::BetweenSides;
-    let mut panels = vec![
-        ("the bottom".to_string(), Length::ZERO, between),
-        ("the top".to_string(), h - t, between),
-    ];
-    for (index, &z) in p.fixed_shelves.iter().enumerate() {
-        panels.push((format!("fixed shelf {index} at {z} mm"), z, true));
-    }
-    for (index, &z) in snapped.iter().enumerate() {
-        panels.push((
-            format!("adjustable shelf {index} at {z} mm on the pin grid"),
-            z,
-            false,
-        ));
-    }
-
-    for (covered, z, holds_cams) in &panels {
+    for covered in panels {
+        let holds_cams = match covered.level {
+            Level::Bottom | Level::Top => between,
+            Level::Fixed => true,
+            Level::Adjustable => false,
+        };
         if !holds_cams {
             continue;
         }
-        // The stretch in front of the housings that must stay clear.
-        let (face, clear) = if *z + t / 2 > middle {
-            (*z, (*z - needed, *z))
+        let z = covered.z;
+        // The face with the housings, and the stretch in front of it that stays clear.
+        let (face, clear) = if z + t / 2 > p.height / 2 {
+            (z, (z - needed, z))
         } else {
-            (*z + t, (*z + t, *z + t + needed))
+            (z + t, (z + t, z + t + needed))
         };
-        for (by, other, _) in &panels {
-            if by != covered && *other < clear.1 && clear.0 < *other + t {
-                return Err(TemplateError::HousingsCovered {
-                    covered: covered.clone(),
-                    by: by.clone(),
-                    face,
-                    needed,
-                });
-            }
+        if let Some(by) = panels
+            .iter()
+            .find(|by| by.name != covered.name && overlap(clear, (by.z, by.z + t)).is_some())
+        {
+            return Err(TemplateError::HousingsCovered {
+                covered: covered.name.clone(),
+                by: by.name.clone(),
+                face,
+                needed,
+            });
         }
     }
     Ok(())

@@ -2,11 +2,12 @@ use joinwright_core::catalog::Catalog;
 use joinwright_core::connection::Joint;
 use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
 use joinwright_core::hardware::HardwareId;
+use joinwright_core::hardware::HardwareKind;
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::part::Role;
 use joinwright_core::piece::{Piece, PieceId};
 use joinwright_core::template::{
-    BackStyle, CarcassParams, Connector, Template, TemplateError, TopBottomStyle,
+    BackStyle, CarcassParams, Connector, Crowding, Template, TemplateError, TopBottomStyle,
 };
 use joinwright_core::units::Length;
 
@@ -488,12 +489,20 @@ fn rejects_adjustable_shelves_that_share_a_row() {
     );
 }
 
-fn too_close(first: &str, second: &str, from: Length, to: Length) -> TemplateError {
+fn too_close(
+    first: &str,
+    second: &str,
+    kind: Crowding,
+    (from, to): (Length, Length),
+    clear_at: Length,
+) -> TemplateError {
     TemplateError::ShelvesTooClose {
         first: first.to_string(),
         second: second.to_string(),
+        kind,
         from,
         to,
+        clear_at,
     }
 }
 
@@ -506,7 +515,8 @@ fn rejects_fixed_shelves_that_overlap() {
         Err(too_close(
             "fixed shelf 0 at 1000 mm",
             "fixed shelf 1 at 1010 mm",
-            Length::mm(1010),
+            Crowding::Faces,
+            (Length::mm(1010), Length::mm(1018)),
             Length::mm(1018)
         ))
     );
@@ -524,8 +534,9 @@ fn rejects_pin_holes_behind_a_fixed_shelf() {
         Err(too_close(
             "fixed shelf 0 at 1024 mm",
             "adjustable shelf 0 at 1044.5 mm on the pin grid",
-            Length::tenth_mm(10395),
-            Length::mm(1042)
+            Crowding::Faces,
+            (Length::tenth_mm(10395), Length::mm(1042)),
+            Length::mm(1047)
         ))
     );
     params.fixed_shelves = vec![Length::tenth_mm(10215)];
@@ -544,8 +555,9 @@ fn rejects_a_fixed_shelf_over_the_cam_housings_of_the_top() {
         Err(too_close(
             "the top",
             "fixed shelf 0 at 1935 mm",
-            Length::tenth_mm(19505),
-            Length::mm(1953)
+            Crowding::Faces,
+            (Length::tenth_mm(19505), Length::mm(1953)),
+            Length::tenth_mm(19325)
         ))
     );
     params.fixed_shelves = vec![Length::tenth_mm(19325)];
@@ -570,8 +582,9 @@ fn confirmat_pilot_holes_need_room_but_not_an_open_face() {
         Err(too_close(
             "the top",
             "fixed shelf 0 at 1940 mm",
-            Length::mm(1948),
-            Length::tenth_mm(19525)
+            Crowding::Fittings,
+            (Length::mm(1948), Length::tenth_mm(19525)),
+            Length::tenth_mm(19355)
         ))
     );
 
@@ -583,10 +596,61 @@ fn confirmat_pilot_holes_need_room_but_not_an_open_face() {
         Err(too_close(
             "the bottom",
             "adjustable shelf 0 at 52.5 mm on the pin grid",
-            Length::tenth_mm(475),
-            Length::mm(52)
+            Crowding::Fittings,
+            (Length::tenth_mm(475), Length::mm(52)),
+            Length::mm(57)
         ))
     );
+}
+
+#[test]
+fn rejects_a_fixed_shelf_over_the_cam_housings_of_the_bottom() {
+    // With the bottom over the sides, the cam housings open on the sides' inside
+    // faces between 34.5 and 49.5 mm, and the bolt holes run up to 49.5 mm.
+    let mut params = bookcase();
+    params.top_bottom = TopBottomStyle::OverSides;
+    params.fixed_shelves = vec![Length::mm(40)];
+    let error = build(&params).unwrap_err();
+    assert_eq!(
+        error,
+        too_close(
+            "the bottom",
+            "fixed shelf 0 at 40 mm",
+            Crowding::Faces,
+            (Length::mm(40), Length::tenth_mm(495)),
+            Length::tenth_mm(495)
+        )
+    );
+    assert_eq!(
+        error.to_string(),
+        "the bottom and fixed shelf 0 at 40 mm are too close: on the sides, their panel \
+         faces would overlap between 40 and 49.5 mm; the nearest height clear of the \
+         bottom for fixed shelf 0 at 40 mm is 49.5 mm"
+    );
+    params.fixed_shelves = vec![Length::tenth_mm(495)];
+    assert!(build(&params).is_ok());
+}
+
+#[test]
+fn between_sides_shelves_may_sit_close_to_the_bottom_and_top() {
+    // Between the sides, the top and bottom only take up their own thickness on the
+    // sides, so pin rows right above the bottom and right under the top are fine.
+    let mut params = bookcase();
+    params.fixed_shelves = vec![Length::mm(1000)];
+    params.adjustable_shelves = vec![Length::mm(50), Length::mm(1950)];
+    let piece = build(&params).unwrap();
+    let lowest = bounds(&piece, "G");
+    let highest = bounds(&piece, "H");
+    assert_eq!(lowest.min.z, Length::tenth_mm(525));
+    assert_eq!(highest.min.z, Length::tenth_mm(19405));
+
+    // Without cams to fit, fixed shelves may rest right on the bottom and under the top.
+    params.connector = Connector::Confirmat {
+        screw: HardwareId::new("confirmat-7x50"),
+    };
+    params.adjustable_shelves.clear();
+    params.fixed_shelves = vec![Length::mm(18), Length::mm(1964)];
+    assert!(build(&params).is_ok());
 }
 
 fn covered(covered: &str, by: &str, face: Length) -> TemplateError {
@@ -676,6 +740,87 @@ fn rejects_an_adjustable_shelf_under_a_fixed_shelfs_cam_housings() {
     );
     params.fixed_shelves = vec![Length::tenth_mm(14905)];
     assert!(build(&params).is_ok());
+}
+
+#[test]
+fn a_shelf_exactly_at_the_middle_holds_its_cams_in_its_top_face() {
+    // In a carcass 1951 mm high the middle is at 975.5 mm. A fixed shelf at 966.5 mm
+    // has its middle there too, so its housings face up and the adjustable shelf
+    // right under it, at 948.5 mm with its top at 966.5 mm, covers nothing.
+    let mut params = bookcase();
+    params.height = Length::mm(1951);
+    params.adjustable_shelves = vec![Length::mm(949)];
+    params.fixed_shelves = vec![Length::tenth_mm(9665)];
+    let piece = build(&params).unwrap();
+    assert_eq!(bounds(&piece, "G").min.z, Length::tenth_mm(9485));
+
+    // A micrometer higher, its middle is above the middle of the carcass, so its
+    // housings face down onto the adjustable shelf.
+    let higher = Length::from_um(966_501);
+    params.fixed_shelves = vec![higher];
+    assert_eq!(
+        build(&params),
+        Err(covered(
+            "fixed shelf 0 at 966.501 mm",
+            "adjustable shelf 0 at 948.5 mm on the pin grid",
+            higher
+        ))
+    );
+}
+
+/// The built-in catalog with the cam housing made `depth` deep and set back `setback`.
+fn catalog_with_cam(depth: i64, setback: i64) -> Catalog {
+    let mut catalog = Catalog::builtin();
+    for hardware in &mut catalog.hardware {
+        if let HardwareKind::CamLock(spec) = &mut hardware.kind {
+            spec.housing_depth = Length::mm(depth);
+            spec.housing_setback = Length::mm(setback);
+        }
+    }
+    catalog
+}
+
+#[test]
+fn housing_clearance_follows_the_catalog() {
+    let build_with = |params: &CarcassParams, catalog: &Catalog| {
+        Template::Carcass(params.clone()).build(PieceId(0), "Bookcase", catalog)
+    };
+
+    // A 14 mm deep housing in the bottom's top face needs a shelf 14 mm above it.
+    let deeper = catalog_with_cam(14, 24);
+    let mut params = bookcase();
+    params.fixed_shelves = vec![Length::mm(30)];
+    assert!(build_with(&params, &Catalog::builtin()).is_ok());
+    assert_eq!(
+        build_with(&params, &deeper),
+        Err(TemplateError::HousingsCovered {
+            covered: "the bottom".to_string(),
+            by: "fixed shelf 0 at 30 mm".to_string(),
+            face: Length::mm(18),
+            needed: Length::mm(14),
+        })
+    );
+    params.fixed_shelves = vec![Length::mm(32)];
+    assert!(build_with(&params, &deeper).is_ok());
+
+    // Housings set back 30 mm open on the sides between 40.5 and 55.5 mm when the
+    // bottom is over the sides, so a shelf at 49.5 mm no longer fits.
+    let farther = catalog_with_cam(12, 30);
+    params.top_bottom = TopBottomStyle::OverSides;
+    params.fixed_shelves = vec![Length::tenth_mm(495)];
+    assert!(build_with(&params, &Catalog::builtin()).is_ok());
+    assert_eq!(
+        build_with(&params, &farther),
+        Err(too_close(
+            "the bottom",
+            "fixed shelf 0 at 49.5 mm",
+            Crowding::Faces,
+            (Length::tenth_mm(495), Length::tenth_mm(555)),
+            Length::tenth_mm(555)
+        ))
+    );
+    params.fixed_shelves = vec![Length::tenth_mm(555)];
+    assert!(build_with(&params, &farther).is_ok());
 }
 
 #[test]

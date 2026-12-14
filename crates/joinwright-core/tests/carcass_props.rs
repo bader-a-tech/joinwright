@@ -88,6 +88,13 @@ fn build(p: &CarcassParams) -> Option<Piece> {
 }
 
 proptest! {
+    // Crowded shelves are refused often, so allow more rejects than the default for
+    // long runs.
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 100_000,
+        ..ProptestConfig::default()
+    })]
+
     #[test]
     fn every_carcass_is_well_formed(
         width in 300i64..2400,
