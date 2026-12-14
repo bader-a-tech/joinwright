@@ -1,0 +1,22 @@
+[package]
+name = "joinwright-check"
+description = "Validators for Joinwright designs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+joinwright-core.workspace = true
+joinwright-output.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+joinwright-joinery.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
