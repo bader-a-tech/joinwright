@@ -172,6 +172,7 @@ pub(super) fn build(
         return Err(TemplateError::AdjustableShelvesShareRow { row: pair[0] });
     }
     check_shelf_room(p, t, &requested_order, pin_hole, catalog)?;
+    check_housings_open(p, t, &requested_order, catalog)?;
 
     let mut b = Builder::new(id, name, p.front_edge_band.clone());
 
@@ -632,6 +633,69 @@ fn check_shelf_room(
                     second: b.name.clone(),
                     from,
                     to,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Rejects panels that cover the cam housings in another panel's face. A horizontal
+/// panel joined to the sides by cams has its housings in the face that looks toward
+/// the middle of the carcass: its top face if it sits in the lower half, its
+/// underside otherwise. The cams go in through that face, so no other panel may come
+/// closer to it than the housing is deep. `snapped` holds adjustable shelf heights in
+/// the order they were requested.
+fn check_housings_open(
+    p: &CarcassParams,
+    t: Length,
+    snapped: &[Length],
+    catalog: &Catalog,
+) -> Result<(), TemplateError> {
+    let Connector::CamDowel { cam, .. } = &p.connector else {
+        return Ok(());
+    };
+    let HardwareKind::CamLock(cam) = hardware_kind(cam, catalog, "cam_lock")? else {
+        unreachable!("hardware_kind already checked the kind");
+    };
+    let needed = cam.housing_depth;
+    let h = p.height;
+    let middle = h / 2;
+
+    // Every horizontal panel, by name and underside, and whether it holds cams.
+    let between = p.top_bottom == TopBottomStyle::BetweenSides;
+    let mut panels = vec![
+        ("the bottom".to_string(), Length::ZERO, between),
+        ("the top".to_string(), h - t, between),
+    ];
+    for (index, &z) in p.fixed_shelves.iter().enumerate() {
+        panels.push((format!("fixed shelf {index} at {z} mm"), z, true));
+    }
+    for (index, &z) in snapped.iter().enumerate() {
+        panels.push((
+            format!("adjustable shelf {index} at {z} mm on the pin grid"),
+            z,
+            false,
+        ));
+    }
+
+    for (covered, z, holds_cams) in &panels {
+        if !holds_cams {
+            continue;
+        }
+        // The stretch in front of the housings that must stay clear.
+        let (face, clear) = if *z + t / 2 > middle {
+            (*z, (*z - needed, *z))
+        } else {
+            (*z + t, (*z + t, *z + t + needed))
+        };
+        for (by, other, _) in &panels {
+            if by != covered && *other < clear.1 && clear.0 < *other + t {
+                return Err(TemplateError::HousingsCovered {
+                    covered: covered.clone(),
+                    by: by.clone(),
+                    face,
+                    needed,
                 });
             }
         }

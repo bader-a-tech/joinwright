@@ -589,6 +589,106 @@ fn confirmat_pilot_holes_need_room_but_not_an_open_face() {
     );
 }
 
+fn covered(covered: &str, by: &str, face: Length) -> TemplateError {
+    TemplateError::HousingsCovered {
+        covered: covered.to_string(),
+        by: by.to_string(),
+        face,
+        needed: Length::mm(12),
+    }
+}
+
+#[test]
+fn rejects_a_shelf_on_the_cam_housings_of_the_bottom() {
+    // Between the sides, the bottom holds cams in its top face at 18 mm. They are
+    // 12 mm deep, so a shelf must leave 12 mm above that face to fit them.
+    let mut params = bookcase();
+    params.adjustable_shelves.clear();
+    params.fixed_shelves = vec![Length::mm(18)];
+    assert_eq!(
+        build(&params),
+        Err(covered(
+            "the bottom",
+            "fixed shelf 0 at 18 mm",
+            Length::mm(18)
+        ))
+    );
+    params.fixed_shelves = vec![Length::from_um(29_999)];
+    assert!(build(&params).is_err());
+    params.fixed_shelves = vec![Length::mm(30)];
+    assert!(build(&params).is_ok());
+}
+
+#[test]
+fn rejects_a_shelf_under_the_cam_housings_of_the_top() {
+    // The top holds cams in its underside at 1982 mm.
+    let mut params = bookcase();
+    params.adjustable_shelves.clear();
+    params.fixed_shelves = vec![Length::mm(1964)];
+    assert_eq!(
+        build(&params),
+        Err(covered(
+            "the top",
+            "fixed shelf 0 at 1964 mm",
+            Length::mm(1982)
+        ))
+    );
+    params.fixed_shelves = vec![Length::mm(1952)];
+    assert!(build(&params).is_ok());
+}
+
+#[test]
+fn rejects_a_shelf_resting_on_another_shelfs_cam_housings() {
+    // A fixed shelf in the lower half holds cams in its top face, so a second shelf
+    // may not rest on it.
+    let mut params = bookcase();
+    params.adjustable_shelves.clear();
+    params.fixed_shelves = vec![Length::mm(500), Length::mm(518)];
+    assert_eq!(
+        build(&params),
+        Err(covered(
+            "fixed shelf 0 at 500 mm",
+            "fixed shelf 1 at 518 mm",
+            Length::mm(518)
+        ))
+    );
+    params.fixed_shelves = vec![Length::mm(500), Length::mm(530)];
+    assert!(build(&params).is_ok());
+}
+
+#[test]
+fn rejects_an_adjustable_shelf_under_a_fixed_shelfs_cam_housings() {
+    // With the top and bottom over the sides they hold no cams, but fixed shelves
+    // still do. One in the upper half holds them in its underside, so the
+    // adjustable shelf below, at 1460.5 mm with its top at 1478.5 mm, needs the
+    // fixed shelf no lower than 1490.5 mm.
+    let mut params = bookcase();
+    params.top_bottom = TopBottomStyle::OverSides;
+    params.adjustable_shelves = vec![Length::mm(1460)];
+    params.fixed_shelves = vec![Length::mm(1480)];
+    assert_eq!(
+        build(&params),
+        Err(covered(
+            "fixed shelf 0 at 1480 mm",
+            "adjustable shelf 0 at 1460.5 mm on the pin grid",
+            Length::mm(1480)
+        ))
+    );
+    params.fixed_shelves = vec![Length::tenth_mm(14905)];
+    assert!(build(&params).is_ok());
+}
+
+#[test]
+fn confirmat_panels_hold_no_cams() {
+    let mut params = bookcase();
+    params.connector = Connector::Confirmat {
+        screw: HardwareId::new("confirmat-7x50"),
+    };
+    params.adjustable_shelves.clear();
+    params.fixed_shelves = vec![Length::mm(18), Length::mm(500), Length::mm(518)];
+    assert!(build(&params).is_ok());
+}
+
 #[test]
 fn rejects_a_carcass_too_narrow_for_adjustable_shelves() {
     let mut params = bookcase();

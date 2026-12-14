@@ -60,6 +60,15 @@ pub enum TemplateError {
         to: Length,
     },
     #[error(
+        "{covered} has cam housings in its face at {face} mm, and {by} comes within {needed} mm of that face, too close to fit the cams"
+    )]
+    HousingsCovered {
+        covered: String,
+        by: String,
+        face: Length,
+        needed: Length,
+    },
+    #[error(
         "a board {thickness} mm thick is too thin for a {groove} mm back groove; it needs at least {required} mm"
     )]
     TooThinForGroove {

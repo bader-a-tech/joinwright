@@ -79,7 +79,9 @@ fn build(p: &CarcassParams) -> Option<Piece> {
     match Template::Carcass(p.clone()).build(PieceId(0), "Prop", &Catalog::builtin()) {
         Ok(piece) => Some(piece),
         Err(
-            TemplateError::AdjustableShelvesShareRow { .. } | TemplateError::ShelvesTooClose { .. },
+            TemplateError::AdjustableShelvesShareRow { .. }
+            | TemplateError::ShelvesTooClose { .. }
+            | TemplateError::HousingsCovered { .. },
         ) => None,
         Err(error) => panic!("generated params are always valid: {error}"),
     }

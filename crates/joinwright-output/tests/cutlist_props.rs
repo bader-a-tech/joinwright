@@ -67,7 +67,7 @@ proptest! {
             Ok(piece) => piece,
             // A shelf right at the top or bottom crowds its fittings, which the
             // generator does not avoid.
-            Err(TemplateError::ShelvesTooClose { .. }) => {
+            Err(TemplateError::ShelvesTooClose { .. } | TemplateError::HousingsCovered { .. }) => {
                 return Err(TestCaseError::reject("the shelf crowds the top or bottom"));
             }
             Err(error) => {
