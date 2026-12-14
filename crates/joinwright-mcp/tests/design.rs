@@ -411,10 +411,47 @@ async fn without_a_project_file_nothing_says_saved() {
     h.stop().await;
 }
 
+/// A fresh folder path for one test, removed with everything in it when dropped.
+struct TempFolder(PathBuf);
+
+impl TempFolder {
+    fn new(test: &str) -> TempFolder {
+        let path =
+            std::env::temp_dir().join(format!("joinwright-mcp-{}-{test}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        TempFolder(path)
+    }
+}
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test]
+async fn autosave_creates_the_folder_for_the_project_file() {
+    let dir = TempFolder::new("new-folder");
+    let path = dir.0.join("not-yet").join("design.json");
+    let server = JoinwrightServer::with_project_file(Catalog::builtin(), &path).unwrap();
+    let h = common::start_with(server).await;
+    let added = h
+        .ok(
+            "add_carcass",
+            json!({ "name": "Bookcase", "carcass": common::bookcase() }),
+        )
+        .await;
+    assert_eq!(added["saved"], true, "{added}");
+    assert!(path.exists());
+    h.stop().await;
+}
+
 #[tokio::test]
 async fn a_failed_save_keeps_the_change_and_says_why() {
-    let dir = TempProject::new("missing-dir");
-    let path = dir.0.join("project.json");
+    // The project's folder would have to be where a file already is, so saving fails.
+    let blocker = TempProject::new("blocked-folder");
+    std::fs::write(&blocker.0, "").unwrap();
+    let path = blocker.0.join("project.json");
     let server = JoinwrightServer::with_project_file(Catalog::builtin(), &path).unwrap();
     let h = common::start_with(server).await;
 

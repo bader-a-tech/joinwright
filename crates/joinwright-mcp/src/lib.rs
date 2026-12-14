@@ -145,6 +145,16 @@ impl JoinwrightServer {
 /// other's designs and share one temporary file, and that is not supported.
 fn save(project: &Project, path: &Path) -> Result<(), String> {
     use std::io::Write;
+    // The default design folder doesn't exist until the first save.
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "couldn't save to {}: couldn't create {}: {error}",
+                path.display(),
+                parent.display()
+            )
+        })?;
+    }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
@@ -549,10 +559,13 @@ mod tests {
 
     #[test]
     fn a_failed_save_names_the_file() {
-        let path = std::env::temp_dir()
-            .join(format!("joinwright-no-such-dir-{}", std::process::id()))
-            .join("project.json");
+        // A file stands where the project's folder would go, so the save can't happen.
+        let blocker =
+            std::env::temp_dir().join(format!("joinwright-blocker-{}", std::process::id()));
+        std::fs::write(&blocker, "").unwrap();
+        let path = blocker.join("project.json");
         let error = save(&Project::new(&Catalog::builtin()), &path).unwrap_err();
+        let _ = std::fs::remove_file(&blocker);
         assert!(error.contains(&path.display().to_string()), "{error}");
     }
 }

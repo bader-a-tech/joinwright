@@ -116,6 +116,16 @@ fn install(freecad: &Path) -> Result<PathBuf, String> {
         &root.join("target").join("release").join(built),
         &target.join(installed),
     )?;
+    // The server goes with the add-on, so one install gives both.
+    let server = if cfg!(windows) {
+        "joinwright-mcp.exe"
+    } else {
+        "joinwright-mcp"
+    };
+    copy(
+        &root.join("target").join("release").join(server),
+        &target.join(server),
+    )?;
     println!("installed Joinwright into {}", target.display());
     Ok(target)
 }
