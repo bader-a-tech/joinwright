@@ -8,17 +8,21 @@ Phase 1 is too big for one implementation plan, so I split it into eight plans. 
 | 1B1 | Machining features, joinery compiler, hardware list | Every hole and groove placed exactly, and a counted hardware list |
 | 1B2 | Validators, command engine with undo | Validated designs, rejected changes explained |
 | 1D | MCP server over stdio and HTTP | Any MCP client designs a carcass end to end and gets the cut list and hardware list |
-| 1C | Pure Rust geometry: meshes, glTF and hidden-line drawings of boxes with holes and grooves | Pictures and 3D files of a real carcass |
+| 1C | Joinwright for FreeCAD: a Rust add-on that draws the design live in FreeCAD | Ask an AI for a bookcase and watch it appear in FreeCAD, every hole and groove included |
+| 1G | More furniture: doors, drawers, plinths, then tables, wardrobes and kitchens, with proportion and spacing rules | An AI designs good-looking furniture, not just boxes |
 | 1E | Assembly planner | A checked, physically possible build order |
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
-| 1G | Desktop app with live MCP on localhost, CI, AI evaluation | The phase 1 finish line in the design doc (the app is optional for using Joinwright through MCP) |
 
 Progress: plans 1A, 1B1, 1B2 and 1D are done. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening, shelf spacing and cam clearance checks in the template, engine limits and id rules), so the code is the source of truth where the two differ.
+
+## FreeCAD instead of an app of my own
+
+The point of Joinwright is to design furniture with any AI inside a real open-source CAD program, so it lives in FreeCAD instead of an app of my own. The Rust engine stays the brain and decides every dimension, hole and check; FreeCAD shows the result and gives me rotation, measuring, TechDraw drawings, STEP export and CAM for free. The add-on is written in Rust and compiled into a module FreeCAD loads, with the two-line `InitGui.py` FreeCAD requires of every add-on. That replaces the old 1C (my own meshes and hidden-line drawings) and the old 1G (my own desktop app), and the new 1G teaches the engine more furniture.
 
 ## Two changes to the order
 
 - **MCP first.** Plans 1B2 and 1D come next, so Joinwright is usable with any MCP client early: design, validation, cut list and hardware list. Drawings, assembly order and booklets then arrive through the same MCP tools, and the desktop app comes last.
-- **Pure Rust for all of phase 1.** Every phase 1 part is an axis-aligned board with round holes and rectangular grooves, so meshes and hidden-line drawings are simple enough to write in Rust. The OpenCascade kernel (through cadrum, a C++ dependency) is deferred until curved and angled solid wood in phase 4 actually needs it. STEP export waits for that kernel too.
+- **All my code is Rust.** Joinwright links no C++ of its own. Solid geometry, drawings and STEP export come from FreeCAD, which already carries the OpenCascade kernel, so I don't bundle that kernel myself.
 
 ## Notes for later plans
 
