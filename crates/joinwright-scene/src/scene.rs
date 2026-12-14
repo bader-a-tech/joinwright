@@ -1,0 +1,178 @@
+//! Engine pieces turned into simple solids: a block per board, minus a cylinder per
+//! hole and a block per groove. Coordinates are millimeters as `f64`, the unit FreeCAD
+//! works in, converted from the engine's exact micrometers only here, at the edge.
+
+use joinwright_core::feature::Feature;
+use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
+use joinwright_core::part::{Part, Role};
+use joinwright_core::piece::Piece;
+use joinwright_core::units::Length;
+
+/// Space between pieces laid out side by side, in millimeters.
+pub const PIECE_GAP_MM: f64 = 300.0;
+
+/// How far a cutting tool reaches past a face it is flush with. A cut that stops exactly
+/// at a face can leave a skin of zero thickness, so tools go 10 micrometers further.
+pub const OVERCUT: Length = Length::from_um(10);
+
+/// An axis-aligned box: its lowest corner and its size, in millimeters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Block {
+    pub origin: [f64; 3],
+    pub size: [f64; 3],
+}
+
+/// Material to remove from a board.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Cut {
+    /// A drilled hole: `base` is the center of the circle the drill starts from, `axis`
+    /// a unit vector along the drilling direction.
+    Cylinder {
+        base: [f64; 3],
+        axis: [f64; 3],
+        radius: f64,
+        height: f64,
+    },
+    /// A groove or rebate.
+    Block(Block),
+}
+
+/// One board, ready to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solid {
+    /// Unique and ASCII, so it can be a FreeCAD object name: `jw<piece id>_<label>`.
+    pub key: String,
+    /// What the user sees, such as "A side".
+    pub label: String,
+    pub role: Role,
+    pub material: String,
+    /// Red, green and blue from 0 to 1.
+    pub color: (f32, f32, f32),
+    pub block: Block,
+    pub cuts: Vec<Cut>,
+}
+
+/// One piece of furniture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    /// `jw<piece id>`, a FreeCAD object name.
+    pub key: String,
+    pub name: String,
+    pub solids: Vec<Solid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Scene {
+    pub groups: Vec<Group>,
+}
+
+/// Builds the scene for a design. Each piece is moved along X so the pieces stand side
+/// by side, `PIECE_GAP_MM` apart, in the order the engine keeps them. Moving is only for
+/// showing them; the design itself is untouched.
+pub fn build(pieces: &[Piece]) -> Scene {
+    let mut groups = Vec::new();
+    let mut next_x = 0.0;
+    for piece in pieces {
+        let Some(bounds) = piece.bounds() else {
+            continue;
+        };
+        let shift = next_x - mm(bounds.min.x);
+        groups.push(Group {
+            key: format!("jw{}", piece.id.0),
+            name: piece.name.clone(),
+            solids: piece
+                .parts
+                .iter()
+                .map(|part| solid(piece, part, shift))
+                .collect(),
+        });
+        next_x += mm(bounds.max.x - bounds.min.x) + PIECE_GAP_MM;
+    }
+    Scene { groups }
+}
+
+fn solid(piece: &Piece, part: &Part, shift: f64) -> Solid {
+    let cuts = part
+        .features
+        .iter()
+        .map(|feature| match feature {
+            Feature::Hole(hole) => {
+                let back = hole.direction.opposite();
+                let start = hole.entry.moved(back, OVERCUT);
+                let extra = if hole.through { OVERCUT * 2 } else { OVERCUT };
+                Cut::Cylinder {
+                    base: point(start, shift),
+                    axis: unit(hole.direction),
+                    radius: mm(hole.diameter) / 2.0,
+                    height: mm(hole.depth + extra),
+                }
+            }
+            Feature::Groove(groove) => {
+                Cut::Block(block(&overcut(&groove.region, &part.bounds), shift))
+            }
+        })
+        .collect();
+    Solid {
+        key: format!("jw{}_{}", piece.id.0, ascii(&part.label)),
+        label: format!("{} {}", part.label, part.role.as_str().replace('_', " ")),
+        role: part.role,
+        material: part.material.0.clone(),
+        color: color(part.role),
+        block: block(&part.bounds, shift),
+        cuts,
+    }
+}
+
+/// Extends a groove past every face of the board it is flush with.
+fn overcut(region: &Aabb, board: &Aabb) -> Aabb {
+    let mut grown = *region;
+    for axis in Axis::ALL {
+        if region.min.get(axis) <= board.min.get(axis) {
+            grown.min = grown.min.with(axis, grown.min.get(axis) - OVERCUT);
+        }
+        if region.max.get(axis) >= board.max.get(axis) {
+            grown.max = grown.max.with(axis, grown.max.get(axis) + OVERCUT);
+        }
+    }
+    grown
+}
+
+fn color(role: Role) -> (f32, f32, f32) {
+    match role {
+        Role::Back => (0.78, 0.72, 0.62),
+        _ => (0.94, 0.93, 0.90),
+    }
+}
+
+fn mm(length: Length) -> f64 {
+    length.um() as f64 / 1000.0
+}
+
+fn point(v: Vec3, shift: f64) -> [f64; 3] {
+    [mm(v.x) + shift, mm(v.y), mm(v.z)]
+}
+
+fn block(b: &Aabb, shift: f64) -> Block {
+    let size = b.size();
+    Block {
+        origin: point(b.min, shift),
+        size: [mm(size.x), mm(size.y), mm(size.z)],
+    }
+}
+
+fn unit(direction: Direction) -> [f64; 3] {
+    let sign = if direction.is_positive() { 1.0 } else { -1.0 };
+    match direction.axis() {
+        Axis::X => [sign, 0.0, 0.0],
+        Axis::Y => [0.0, sign, 0.0],
+        Axis::Z => [0.0, 0.0, sign],
+    }
+}
+
+/// Keeps ASCII letters and digits, and turns anything else into `_`.
+fn ascii(label: &str) -> String {
+    label
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}
