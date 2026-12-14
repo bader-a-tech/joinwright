@@ -143,7 +143,8 @@ impl serde::de::Visitor<'_> for LengthVisitor {
         if !value.is_finite() {
             return Err(E::custom(format!("length {value} is not a finite number")));
         }
-        // Rust prints the shortest text that reads back as the same float.
+        // Display prints the shortest decimal text that reads back as the same float,
+        // and never uses an exponent, so the text is always one parse_mm reads.
         Self::parse(&format!("{value}"))
     }
 }
@@ -154,6 +155,12 @@ impl<'de> Deserialize<'de> for Length {
     }
 }
 
+/// The decimal strings `Length::parse_mm` reads: optional surrounding whitespace, an
+/// optional `-`, then digits with an optional fraction or a bare fraction, with at most
+/// 3 decimals unless the extra ones are zeros. It cannot express the size limit.
+#[cfg(feature = "schema")]
+const LENGTH_PATTERN: &str = r"^\s*-?([0-9]+(\.[0-9]{0,3}0*)?|\.[0-9]{1,3}0*)\s*$";
+
 #[cfg(feature = "schema")]
 impl schemars::JsonSchema for Length {
     fn schema_name() -> std::borrow::Cow<'static, str> {
@@ -161,11 +168,21 @@ impl schemars::JsonSchema for Length {
     }
 
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        // The number limits are the whole millimeters an i64 of micrometers holds. They
+        // are exact: an integer past them overflows, and a float this large has no
+        // fraction left to fall between them and the true limit.
         schemars::json_schema!({
-            "description": "Millimeters, exact to 1 micrometer: a number such as 18 or 18.5, or the same as a string.",
+            "description": "Millimeters, exact to 1 micrometer, so at most 3 decimals: a number such as 18 or 18.5, or the same as a decimal string such as \"18.5\". Always returned as a string.",
             "oneOf": [
-                { "type": "number" },
-                { "type": "string", "pattern": "^\\s*-?([0-9]+\\.?[0-9]*|\\.[0-9]+)\\s*$" }
+                {
+                    "type": "number",
+                    "minimum": -9_223_372_036_854_775_i64,
+                    "maximum": 9_223_372_036_854_775_i64
+                },
+                {
+                    "type": "string",
+                    "pattern": LENGTH_PATTERN
+                }
             ]
         })
     }
@@ -324,6 +341,42 @@ mod tests {
         );
         assert!(parse("1e30").unwrap_err().to_string().contains("too large"));
         assert!(parse("true").is_err());
+
+        // Floats that only look short are refused as too precise.
+        for json in ["1e-7", "0.30000000000000004"] {
+            let error = parse(json).unwrap_err().to_string();
+            assert!(error.contains("more precise"), "{json}: {error}");
+        }
+        // Exponents are read as numbers and parsed from their plain decimal text.
+        assert!(parse("1e21").unwrap_err().to_string().contains("too large"));
+        assert_eq!(parse("-0.0").unwrap(), Length::ZERO);
+        assert_eq!(parse("1.5e2").unwrap(), Length::mm(150));
+        assert_eq!(parse("1e-3").unwrap(), Length::from_um(1));
+        // Integers above 2^53 stay exact, because they never pass through a float.
+        assert_eq!(
+            parse("9007199254740993").unwrap(),
+            Length::mm(9_007_199_254_740_993)
+        );
+        // The integer limits, which the schema states as its minimum and maximum.
+        assert_eq!(
+            parse("9223372036854775").unwrap(),
+            Length::mm(9_223_372_036_854_775)
+        );
+        assert_eq!(
+            parse("-9223372036854775").unwrap(),
+            Length::mm(-9_223_372_036_854_775)
+        );
+        for json in [
+            "9223372036854776",
+            "-9223372036854776",
+            "18446744073709551616",
+        ] {
+            let error = parse(json).unwrap_err().to_string();
+            assert!(error.contains("too large"), "{json}: {error}");
+        }
+        // A string is never read as an exponent, and null is no length.
+        assert!(parse("\"1e2\"").is_err());
+        assert!(parse("null").is_err());
         // Still written as a string.
         assert_eq!(
             serde_json::to_string(&Length::tenth_mm(185)).unwrap(),

@@ -1,7 +1,7 @@
 #![cfg(feature = "schema")]
 
 use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template};
-use joinwright_core::units::Length;
+use joinwright_core::units::{Length, ParseLengthError};
 use serde_json::{Value, json};
 
 fn strings(value: &Value) -> Vec<&str> {
@@ -83,6 +83,87 @@ fn a_length_schema_takes_strings_and_numbers() {
     assert!(
         text.contains("\"string\"") && text.contains("\"number\""),
         "{text}"
+    );
+}
+
+#[test]
+fn the_length_pattern_matches_exactly_the_strings_parse_mm_reads() {
+    let schema = serde_json::to_value(schemars::schema_for!(Length)).unwrap();
+    let string = schema["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|branch| branch["type"] == "string")
+        .expect("a string branch");
+    let pattern = regex::Regex::new(string["pattern"].as_str().unwrap()).unwrap();
+    let samples = [
+        "18",
+        "18.5",
+        "0.4",
+        ".5",
+        "5.",
+        "-.5",
+        "-0",
+        "1.5000",
+        "-2.25",
+        " 600 ",
+        "\t7\n",
+        "0.001",
+        "1.123",
+        "1.1230000",
+        "007",
+        "",
+        " ",
+        "-",
+        ".",
+        "1.2.3",
+        "1,5",
+        "12mm",
+        "+5",
+        "- 5",
+        "1e2",
+        "0x10",
+        "1.2345",
+        "1.0001",
+        "-1.2345",
+        ".0005",
+        "\u{0661}\u{0662}",
+    ];
+    for text in samples {
+        let parsed = Length::parse_mm(text);
+        assert_eq!(
+            pattern.is_match(text),
+            parsed.is_ok(),
+            "{text:?}: pattern and parse_mm disagree ({parsed:?})"
+        );
+    }
+    // The one thing a pattern can't say is the size limit: these match it, and
+    // parse_mm refuses them only as too large.
+    for text in ["99999999999999999", "-9223372036854775.809"] {
+        assert!(pattern.is_match(text), "{text:?}");
+        assert!(
+            matches!(Length::parse_mm(text), Err(ParseLengthError::OutOfRange(_))),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn the_length_schema_states_the_number_limits() {
+    let schema = serde_json::to_value(schemars::schema_for!(Length)).unwrap();
+    let number = &schema["oneOf"][0];
+    assert_eq!(number["type"], "number");
+    let max = number["maximum"].as_i64().unwrap();
+    let min = number["minimum"].as_i64().unwrap();
+    assert_eq!(Length::parse_mm(&max.to_string()), Ok(Length::mm(max)));
+    assert_eq!(Length::parse_mm(&min.to_string()), Ok(Length::mm(min)));
+    assert!(Length::parse_mm(&(max + 1).to_string()).is_err());
+    assert!(Length::parse_mm(&(min - 1).to_string()).is_err());
+    let description = schema["description"].as_str().unwrap();
+    assert!(description.contains("at most 3 decimals"), "{description}");
+    assert!(
+        description.contains("returned as a string"),
+        "{description}"
     );
 }
 

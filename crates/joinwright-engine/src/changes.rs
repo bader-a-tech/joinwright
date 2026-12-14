@@ -32,9 +32,13 @@ pub enum ChangeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Aspect {
+    /// What the part is for, such as side, top or fixed shelf.
     Role,
+    /// The catalog material it is cut from.
     Material,
+    /// Which edges are banded, or with which edge band.
     EdgeBanding,
+    /// The axis its grain runs along.
     GrainAxis,
     /// Its holes and grooves.
     Features,

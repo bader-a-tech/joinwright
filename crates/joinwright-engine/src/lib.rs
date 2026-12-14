@@ -725,6 +725,8 @@ mod tests {
                 | Rejection::NothingToRedo => {}
             }
         }
+        // A new variant must be added to the list above, not only to the match.
+        assert_eq!(all.len(), 15, "list every Rejection variant once");
         let mut seen = BTreeSet::new();
         for (rejection, code) in &all {
             listed(rejection);
@@ -746,12 +748,43 @@ mod tests {
         let applied = Applied {
             revision: 4,
             added: Some(PieceId(1)),
-            changes: Vec::new(),
-            warnings: Vec::new(),
+            changes: vec![Change {
+                piece: PieceId(1),
+                label: "A".to_string(),
+                kind: ChangeKind::Added,
+            }],
+            warnings: vec![Issue {
+                code: Code::PanelExceedsSheet,
+                severity: Severity::Warning,
+                piece: "Wardrobe".to_string(),
+                parts: vec!["A".to_string()],
+                message: "part A is longer than a sheet".to_string(),
+            }],
         };
         assert_eq!(
             serde_json::to_value(&applied).unwrap(),
-            serde_json::json!({ "revision": 4, "added": 1, "changes": [], "warnings": [] })
+            serde_json::json!({
+                "revision": 4,
+                "added": 1,
+                "changes": [{ "piece": 1, "label": "A", "change": "added" }],
+                "warnings": [{
+                    "code": "PANEL_EXCEEDS_SHEET",
+                    "severity": "warning",
+                    "piece": "Wardrobe",
+                    "parts": ["A"],
+                    "message": "part A is longer than a sheet"
+                }]
+            })
+        );
+        let unchanged = Applied {
+            added: None,
+            changes: Vec::new(),
+            warnings: Vec::new(),
+            ..applied
+        };
+        assert_eq!(
+            serde_json::to_value(&unchanged).unwrap(),
+            serde_json::json!({ "revision": 4, "added": null, "changes": [], "warnings": [] })
         );
     }
 

@@ -10,11 +10,14 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use thiserror::Error;
 
+/// One kind of fitting and how many the design needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HardwareRow {
+    /// The catalog id of the fitting, such as "cam-15".
     pub hardware: HardwareId,
     /// Translation key for the display name.
     pub name_key: String,
+    /// How many the design needs, counted from the holes drilled for them.
     pub quantity: u32,
 }
 

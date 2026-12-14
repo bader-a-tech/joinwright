@@ -63,8 +63,8 @@ pub enum Connector {
         /// Catalog dowel, such as "dowel-8x30".
         dowel: HardwareId,
     },
-    /// One-piece confirmat screws driven through the sides. Strong and simple, but
-    /// the screw heads show on the outside.
+    /// One-piece confirmat screws driven through the outer panel into the edge of the
+    /// panel it joins. Strong and simple, but the screw heads show on the outside.
     Confirmat {
         /// Catalog confirmat screw, such as "confirmat-7x50". The board must lie in its
         /// thickness range.
@@ -109,9 +109,14 @@ pub struct CarcassParams {
     #[serde(default)]
     pub fixed_shelves: Vec<Length>,
     /// Requested heights of adjustable shelf undersides above the floor, in millimeters.
-    /// Each snaps to the nearest pin row of the catalog's System 32 grid (rows every
-    /// 32 mm in the built-in catalog), and no two may snap to the same row. The shelves
-    /// rest on `shelf_pin` and are a little shorter than the inside width.
+    /// Each request must lie between the board thickness and the height minus two board
+    /// thicknesses, then snaps to the nearest pin row of the catalog's System 32 grid
+    /// (rows every 32 mm in the built-in catalog). The snapped row must not be above
+    /// the height minus two board thicknesses either, and no two shelves may snap to the
+    /// same row. The shelves rest on `shelf_pin` and are shorter than the inside width
+    /// by the catalog's shelf clearance at each end, so with adjustable shelves the width
+    /// must be at least two board thicknesses, two clearances and 100 (2 x 18 + 2 x 1 +
+    /// 100 = 138 for an 18 mm board in the built-in catalog).
     #[serde(default)]
     pub adjustable_shelves: Vec<Length>,
     /// Catalog shelf pin that carries the adjustable shelves. Defaults to "shelf-pin-5"

@@ -12,25 +12,34 @@ use thiserror::Error;
 /// One banded edge of a cut part.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BandedEdge {
-    /// The edge in workshop notation: L1 and L2 run along the length, W1 and W2 along
-    /// the width. L1 and W1 are on the low-coordinate side of their axis, L2 and W2 on
-    /// the high side.
+    /// The edge in workshop notation. L1 and L2 are the long edges that run along the
+    /// length, W1 and W2 the edges that run along the width. L1 and W1 lie on the
+    /// low-coordinate side of the part in the design, L2 and W2 on the high side.
     pub edge: String,
-    /// The edge band applied to it.
+    /// The catalog edge band applied to it, such as "pvc-2".
     pub band: EdgeBandId,
 }
 
+/// One part to cut, with its cut size and banding. Lengths are millimeters and
+/// serialize as decimal strings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CutListRow {
+    /// The part's label within its piece, such as "A".
     pub label: String,
+    /// The name of the piece the part belongs to.
     pub piece: String,
+    /// What the part is for, such as side or fixed shelf.
     pub role: Role,
+    /// The catalog material it is cut from.
     pub material: MaterialId,
-    /// Cut length: along the grain when the material has grain, otherwise the longer side.
+    /// Cut length: along the grain when the material has grain, otherwise the longer
+    /// side. Edge banding is already taken off.
     pub length: Length,
-    /// Cut width, across the length.
+    /// Cut width, across the length. Edge banding is already taken off.
     pub width: Length,
+    /// Board thickness.
     pub thickness: Length,
+    /// How many to cut. Each part has its own row, so this is 1.
     pub quantity: u32,
     /// True when the material has grain, so the length must run along it.
     pub grain: bool,
