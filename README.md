@@ -31,7 +31,7 @@ On Windows this needs the MSVC Rust toolchain and the Visual Studio C++ Build To
 - **Every change is validated.** Collisions, edge distances, sheet sizes, hardware fit and shelf sag will be checked on every edit. A change that breaks a rule is rejected with a clear explanation, so the AI can correct itself.
 - **Any MCP client works.** Claude, ChatGPT, Cursor, VS Code, Gemini CLI and others will drive Joinwright through its MCP server.
 - **A desktop app shows the design live.** You will watch the piece build up and adjust it by hand, and hand edits go through the same checks as AI edits.
-- **Exact geometry.** Lengths are stored as integer micrometers today. The OpenCascade kernel, through the `cadrum` crate, will handle solids, STEP export and line drawings.
+- **Exact geometry, all in Rust.** Lengths are stored as integer micrometers. Phase 1 parts are boards with holes and grooves, so meshes and line drawings are computed in Rust; a full geometry kernel only comes in later for curved solid wood.
 
 ## Planned outputs
 
@@ -59,4 +59,4 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ### Third-party notice
 
-Once the geometry backend lands, Joinwright will link the OpenCascade Technology (OCCT) kernel, licensed under the LGPL 2.1, through the `cadrum` crate. Joinwright's full source is public, so anyone can rebuild it against a modified OCCT.
+If a later phase adds the OpenCascade Technology (OCCT) kernel for curved solid wood, Joinwright will link it, under the LGPL 2.1, through the `cadrum` crate. Joinwright's full source is public, so anyone could rebuild it against a modified OCCT.

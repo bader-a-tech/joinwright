@@ -7,15 +7,18 @@ Phase 1 is too big for one implementation plan, so I split it into eight plans. 
 | 1A | Workspace, exact units, geometry, catalog, furniture model, carcass template, project file, cut list | A bookcase described in JSON produces an exact cut list |
 | 1B1 | Machining features, joinery compiler, hardware list | Every hole and groove placed exactly, and a counted hardware list |
 | 1B2 | Validators, command engine with undo | Validated designs, rejected changes explained |
-| 1C | Geometry backend on cadrum and OCCT, starting with a spike | STEP, glTF and hidden-line SVG of a real carcass |
-| 1D | MCP server over stdio, headless | An AI client designs a carcass end to end |
+| 1D | MCP server over stdio and HTTP | Any MCP client designs a carcass end to end and gets the cut list and hardware list |
+| 1C | Pure Rust geometry: meshes, glTF and hidden-line drawings of boxes with holes and grooves | Pictures and 3D files of a real carcass |
 | 1E | Assembly planner | A checked, physically possible build order |
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
-| 1G | Desktop app with live MCP on localhost, CI, AI evaluation | The phase 1 finish line in the design doc |
+| 1G | Desktop app with live MCP on localhost, CI, AI evaluation | The phase 1 finish line in the design doc (the app is optional for using Joinwright through MCP) |
 
-Progress: plans 1A and 1B1 are done. Review fixes went beyond its original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, CSV hardening), so the code is the source of truth where the two differ.
+Progress: plans 1A and 1B1 are done. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening), so the code is the source of truth where the two differ.
 
-Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is the riskiest dependency.
+## Two changes to the order
+
+- **MCP first.** Plans 1B2 and 1D come next, so Joinwright is usable with any MCP client early: design, validation, cut list and hardware list. Drawings, assembly order and booklets then arrive through the same MCP tools, and the desktop app comes last.
+- **Pure Rust for all of phase 1.** Every phase 1 part is an axis-aligned board with round holes and rectangular grooves, so meshes and hidden-line drawings are simple enough to write in Rust. The OpenCascade kernel (through cadrum, a C++ dependency) is deferred until curved and angled solid wood in phase 4 actually needs it. STEP export waits for that kernel too.
 
 ## Notes for later plans
 
