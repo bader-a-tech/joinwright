@@ -14,6 +14,7 @@ use joinwright_core::template::{Template, TemplateError};
 use joinwright_joinery::{JoineryError, compile};
 use joinwright_output::cutlist::{CutListError, CutListRow, cut_list};
 use joinwright_output::hardware::{HardwareListError, HardwareRow, hardware_list};
+use serde::Serialize;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use thiserror::Error;
@@ -44,7 +45,7 @@ pub enum Command {
 }
 
 /// What a kept change did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Applied {
     /// The revision the design is at now.
     pub revision: u64,
@@ -98,6 +99,30 @@ pub enum Rejection {
     NothingToUndo,
     #[error("there is nothing to redo")]
     NothingToRedo,
+}
+
+impl Rejection {
+    /// A stable code clients can match on, such as `UNKNOWN_PIECE`. Codes are part of
+    /// the public interface: a released code is never renamed.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Rejection::UnknownPiece(_) => "UNKNOWN_PIECE",
+            Rejection::CatalogMismatch { .. } => "CATALOG_MISMATCH",
+            Rejection::DuplicatePieceId(_) => "DUPLICATE_PIECE_ID",
+            Rejection::UnsupportedSchema { .. } => "UNSUPPORTED_SCHEMA",
+            Rejection::TooManyPieces => "TOO_MANY_PIECES",
+            Rejection::PieceLimit { .. } => "PIECE_LIMIT",
+            Rejection::EmptyName => "EMPTY_NAME",
+            Rejection::NameTooLong { .. } => "NAME_TOO_LONG",
+            Rejection::NameTaken(_) => "NAME_TAKEN",
+            Rejection::HistoryInvalid(_) => "HISTORY_INVALID",
+            Rejection::Template { .. } => "TEMPLATE",
+            Rejection::Joinery { .. } => "JOINERY",
+            Rejection::Invalid(_) => "INVALID_DESIGN",
+            Rejection::NothingToUndo => "NOTHING_TO_UNDO",
+            Rejection::NothingToRedo => "NOTHING_TO_REDO",
+        }
+    }
 }
 
 /// The problems in a rejected design, one per line, at most `SHOWN_ISSUES` of them.
@@ -605,6 +630,129 @@ mod tests {
             "piece 3 \"Hall\": connection 4 refers to a part that does not exist"
         );
         assert!(std::error::Error::source(&joinery).is_none());
+    }
+
+    #[test]
+    fn rejection_codes_are_stable() {
+        assert_eq!(Rejection::NothingToUndo.code(), "NOTHING_TO_UNDO");
+        assert_eq!(Rejection::UnknownPiece(PieceId(3)).code(), "UNKNOWN_PIECE");
+        assert_eq!(
+            Rejection::Invalid(Report::default()).code(),
+            "INVALID_DESIGN"
+        );
+
+        // Every variant, with the code it has had since release. Never rename one.
+        let all = [
+            (Rejection::UnknownPiece(PieceId(0)), "UNKNOWN_PIECE"),
+            (
+                Rejection::CatalogMismatch {
+                    project: "a".to_string(),
+                    loaded: "b".to_string(),
+                },
+                "CATALOG_MISMATCH",
+            ),
+            (
+                Rejection::DuplicatePieceId(PieceId(0)),
+                "DUPLICATE_PIECE_ID",
+            ),
+            (
+                Rejection::UnsupportedSchema {
+                    found: 9,
+                    supported: 1,
+                },
+                "UNSUPPORTED_SCHEMA",
+            ),
+            (Rejection::TooManyPieces, "TOO_MANY_PIECES"),
+            (
+                Rejection::PieceLimit {
+                    count: 201,
+                    limit: 200,
+                },
+                "PIECE_LIMIT",
+            ),
+            (Rejection::EmptyName, "EMPTY_NAME"),
+            (
+                Rejection::NameTooLong {
+                    length: 201,
+                    limit: 200,
+                },
+                "NAME_TOO_LONG",
+            ),
+            (Rejection::NameTaken("Hall".to_string()), "NAME_TAKEN"),
+            (
+                Rejection::HistoryInvalid("x".to_string()),
+                "HISTORY_INVALID",
+            ),
+            (
+                Rejection::Template {
+                    id: PieceId(0),
+                    piece: "Hall".to_string(),
+                    error: TemplateError::UnknownMaterial("oak".to_string()),
+                },
+                "TEMPLATE",
+            ),
+            (
+                Rejection::Joinery {
+                    id: PieceId(0),
+                    piece: "Hall".to_string(),
+                    error: JoineryError::MissingPart {
+                        connection: ConnectionId(0),
+                    },
+                },
+                "JOINERY",
+            ),
+            (Rejection::Invalid(Report::default()), "INVALID_DESIGN"),
+            (Rejection::NothingToUndo, "NOTHING_TO_UNDO"),
+            (Rejection::NothingToRedo, "NOTHING_TO_REDO"),
+        ];
+        // Fails to compile when a variant is added, so it gets a line above too.
+        fn listed(rejection: &Rejection) {
+            match rejection {
+                Rejection::UnknownPiece(_)
+                | Rejection::CatalogMismatch { .. }
+                | Rejection::DuplicatePieceId(_)
+                | Rejection::UnsupportedSchema { .. }
+                | Rejection::TooManyPieces
+                | Rejection::PieceLimit { .. }
+                | Rejection::EmptyName
+                | Rejection::NameTooLong { .. }
+                | Rejection::NameTaken(_)
+                | Rejection::HistoryInvalid(_)
+                | Rejection::Template { .. }
+                | Rejection::Joinery { .. }
+                | Rejection::Invalid(_)
+                | Rejection::NothingToUndo
+                | Rejection::NothingToRedo => {}
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for (rejection, code) in &all {
+            listed(rejection);
+            assert_eq!(rejection.code(), *code, "{rejection:?}");
+            assert!(seen.insert(*code), "{code} is used twice");
+            assert!(
+                !code.is_empty()
+                    && !code.starts_with('_')
+                    && !code.ends_with('_')
+                    && !code.contains("__")
+                    && code.chars().all(|c| c.is_ascii_uppercase() || c == '_'),
+                "{code} is not SCREAMING_SNAKE_CASE"
+            );
+        }
+    }
+
+    #[test]
+    fn applied_results_serialize_for_clients() {
+        let applied = Applied {
+            revision: 4,
+            added: Some(PieceId(1)),
+            changes: Vec::new(),
+            warnings: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::to_value(&applied).unwrap(),
+            serde_json::json!({ "revision": 4, "added": 1, "changes": [], "warnings": [] })
+        );
     }
 
     #[test]

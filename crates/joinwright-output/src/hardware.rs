@@ -6,10 +6,11 @@ use joinwright_core::connection::Joint;
 use joinwright_core::feature::{Feature, HoleKind};
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::piece::Piece;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HardwareRow {
     pub hardware: HardwareId,
     /// Translation key for the display name.
@@ -93,4 +94,22 @@ pub fn to_csv(rows: &[HardwareRow]) -> String {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_serialize_for_clients() {
+        let row = HardwareRow {
+            hardware: HardwareId::new("cam-15"),
+            name_key: "hardware-cam-15".to_string(),
+            quantity: 8,
+        };
+        assert_eq!(
+            serde_json::to_value(&row).unwrap(),
+            serde_json::json!({ "hardware": "cam-15", "name_key": "hardware-cam-15", "quantity": 8 })
+        );
+    }
 }

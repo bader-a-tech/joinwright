@@ -4,10 +4,12 @@
 use joinwright_core::geometry::Vec3;
 use joinwright_core::part::Part;
 use joinwright_core::piece::{Piece, PieceId};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// What happened to one part.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What happened to one part. In JSON, `change` names the kind beside its fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
 pub enum ChangeKind {
     /// The part is new.
     Added,
@@ -27,7 +29,8 @@ pub enum ChangeKind {
 }
 
 /// Something about a part other than its place and size.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Aspect {
     Role,
     Material,
@@ -38,12 +41,13 @@ pub enum Aspect {
 }
 
 /// One part that a change touched.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
     /// The piece the part belongs to.
     pub piece: PieceId,
     /// The part's label within its piece.
     pub label: String,
+    #[serde(flatten)]
     pub kind: ChangeKind,
 }
 
@@ -207,6 +211,41 @@ mod tests {
         let changes = diff(&[], &[piece(vec![a, b])]);
         let labels: Vec<&str> = changes.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["B", "AA"]);
+    }
+
+    #[test]
+    fn applied_changes_serialize_for_clients() {
+        let change = Change {
+            piece: PieceId(0),
+            label: "F".into(),
+            kind: ChangeKind::Moved {
+                by: Vec3::mm(0, 0, 64),
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&change).unwrap(),
+            serde_json::json!({ "piece": 0, "label": "F", "change": "moved", "by": { "x": "0", "y": "0", "z": "64" } })
+        );
+        let modified = Change {
+            piece: PieceId(2),
+            label: "A".into(),
+            kind: ChangeKind::Modified {
+                aspects: vec![Aspect::EdgeBanding, Aspect::GrainAxis],
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&modified).unwrap(),
+            serde_json::json!({ "piece": 2, "label": "A", "change": "modified", "aspects": ["edge_banding", "grain_axis"] })
+        );
+        let added = Change {
+            piece: PieceId(1),
+            label: "B".into(),
+            kind: ChangeKind::Added,
+        };
+        assert_eq!(
+            serde_json::to_value(&added).unwrap(),
+            serde_json::json!({ "piece": 1, "label": "B", "change": "added" })
+        );
     }
 
     #[test]

@@ -6,9 +6,21 @@ use joinwright_core::material::{EdgeBandId, Grain, MaterialId};
 use joinwright_core::part::{Part, Role};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
+use serde::Serialize;
 use thiserror::Error;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One banded edge of a cut part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BandedEdge {
+    /// The edge in workshop notation: L1 and L2 run along the length, W1 and W2 along
+    /// the width. L1 and W1 are on the low-coordinate side of their axis, L2 and W2 on
+    /// the high side.
+    pub edge: String,
+    /// The edge band applied to it.
+    pub band: EdgeBandId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CutListRow {
     pub label: String,
     pub piece: String,
@@ -22,9 +34,8 @@ pub struct CutListRow {
     pub quantity: u32,
     /// True when the material has grain, so the length must run along it.
     pub grain: bool,
-    /// Banded edges in workshop notation, for example `("L1", pvc-2)`.
-    /// L1 and W1 are the edges on the low-coordinate side of their axis, L2 and W2 the high side.
-    pub edge_banding: Vec<(String, EdgeBandId)>,
+    /// Banded edges, in the order L1, L2, W1, W2.
+    pub edge_banding: Vec<BandedEdge>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -115,9 +126,10 @@ pub fn cut_list_row(
     let edge_banding = edges
         .iter()
         .filter_map(|(name, direction)| {
-            part.edge_banding
-                .get(direction)
-                .map(|id| (name.to_string(), id.clone()))
+            part.edge_banding.get(direction).map(|id| BandedEdge {
+                edge: name.to_string(),
+                band: id.clone(),
+            })
         })
         .collect();
 
@@ -152,7 +164,7 @@ pub fn to_csv(rows: &[CutListRow]) -> String {
         let banding = row
             .edge_banding
             .iter()
-            .map(|(edge, id)| format!("{edge}={}", id.0))
+            .map(|banded| format!("{}={}", banded.edge, banded.band.0))
             .collect::<Vec<_>>()
             .join(";");
         let fields = [
@@ -185,5 +197,44 @@ pub(crate) fn csv_field(text: &str) -> String {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
         text.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_serialize_for_clients() {
+        let row = CutListRow {
+            label: "A".to_string(),
+            piece: "Bookcase".to_string(),
+            role: Role::FixedShelf,
+            material: MaterialId::new("melamine-white-18"),
+            length: Length::tenth_mm(7620),
+            width: Length::mm(296),
+            thickness: Length::mm(18),
+            quantity: 1,
+            grain: false,
+            edge_banding: vec![BandedEdge {
+                edge: "L1".to_string(),
+                band: EdgeBandId::new("pvc-2"),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(&row).unwrap(),
+            serde_json::json!({
+                "label": "A",
+                "piece": "Bookcase",
+                "role": "fixed_shelf",
+                "material": "melamine-white-18",
+                "length": "762",
+                "width": "296",
+                "thickness": "18",
+                "quantity": 1,
+                "grain": false,
+                "edge_banding": [{ "edge": "L1", "band": "pvc-2" }]
+            })
+        );
     }
 }

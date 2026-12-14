@@ -13,6 +13,7 @@ joinwright-check.workspace = true
 joinwright-core.workspace = true
 joinwright-joinery.workspace = true
 joinwright-output.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

@@ -200,6 +200,7 @@ dependencies = [
  "joinwright-core",
  "joinwright-joinery",
  "joinwright-output",
+ "serde",
  "serde_json",
  "thiserror",
 ]
@@ -220,6 +221,8 @@ dependencies = [
  "joinwright-core",
  "joinwright-joinery",
  "proptest",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
