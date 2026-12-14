@@ -1,5 +1,6 @@
 //! Parts of a piece of furniture.
 
+use crate::feature::Feature;
 use crate::geometry::{Aabb, Axis, Direction};
 use crate::material::{EdgeBandId, MaterialId};
 use crate::units::Length;
@@ -52,6 +53,10 @@ pub struct Part {
     /// invalid (see [`Part::is_edge`]).
     #[serde(default)]
     pub edge_banding: BTreeMap<Direction, EdgeBandId>,
+    /// Holes and grooves placed by joinery. They are derived, so project files never
+    /// store them, and compiling a piece replaces them.
+    #[serde(default)]
+    pub features: Vec<Feature>,
 }
 
 impl Part {

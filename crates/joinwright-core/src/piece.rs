@@ -57,6 +57,7 @@ mod tests {
             thickness_axis,
             grain_axis: None,
             edge_banding: BTreeMap::new(),
+            features: Vec::new(),
         }
     }
 

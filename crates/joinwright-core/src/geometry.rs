@@ -99,6 +99,13 @@ impl Vec3 {
         }
         self
     }
+
+    /// This point moved `by` along `direction`.
+    pub fn moved(self, direction: Direction, by: Length) -> Vec3 {
+        let axis = direction.axis();
+        let delta = if direction.is_positive() { by } else { -by };
+        self.with(axis, self.get(axis) + delta)
+    }
 }
 
 impl Add for Vec3 {
@@ -173,6 +180,25 @@ impl Aabb {
         Axis::ALL.iter().all(|&axis| {
             self.min.get(axis) <= other.min.get(axis) && other.max.get(axis) <= self.max.get(axis)
         })
+    }
+
+    /// The volume two boxes share, or `None` when they don't overlap.
+    pub fn intersection(&self, other: &Aabb) -> Option<Aabb> {
+        if !self.overlaps(other) {
+            return None;
+        }
+        Some(Aabb::from_corners(
+            Vec3::new(
+                self.min.x.max(other.min.x),
+                self.min.y.max(other.min.y),
+                self.min.z.max(other.min.z),
+            ),
+            Vec3::new(
+                self.max.x.min(other.max.x),
+                self.max.y.min(other.max.y),
+                self.max.z.min(other.max.z),
+            ),
+        ))
     }
 
     /// The smallest box that holds both boxes.
@@ -288,6 +314,28 @@ mod tests {
         assert!(!solid.overlaps(&sheet));
         assert!(!sheet.overlaps(&sheet));
         assert!(solid.contains(&sheet));
+    }
+
+    #[test]
+    fn moved_goes_along_a_direction() {
+        let p = Vec3::mm(18, 37, 9);
+        assert_eq!(
+            p.moved(Direction::PosX, Length::mm(24)),
+            Vec3::mm(42, 37, 9)
+        );
+        assert_eq!(p.moved(Direction::NegZ, Length::mm(9)), Vec3::mm(18, 37, 0));
+    }
+
+    #[test]
+    fn intersection_is_the_shared_volume() {
+        let side = bx((0, 0, 0), (18, 300, 2000));
+        let envelope = bx((10, 286, 10), (790, 290, 1990));
+        assert_eq!(
+            side.intersection(&envelope),
+            Some(bx((10, 286, 10), (18, 290, 1990)))
+        );
+        let shelf = bx((18, 0, 1000), (782, 286, 1018));
+        assert_eq!(shelf.intersection(&envelope), None);
     }
 
     #[test]

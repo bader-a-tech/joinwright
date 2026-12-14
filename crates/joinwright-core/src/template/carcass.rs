@@ -499,6 +499,7 @@ impl Builder {
             thickness_axis,
             grain_axis,
             edge_banding,
+            features: Vec::new(),
         });
         id
     }

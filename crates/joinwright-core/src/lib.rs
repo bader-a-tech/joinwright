@@ -2,6 +2,7 @@
 
 pub mod catalog;
 pub mod connection;
+pub mod feature;
 pub mod geometry;
 pub mod hardware;
 pub mod label;
