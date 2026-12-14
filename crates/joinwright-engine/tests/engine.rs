@@ -8,7 +8,9 @@ use joinwright_core::template::{
     BackStyle, CarcassParams, Connector, Template, TemplateError, TopBottomStyle,
 };
 use joinwright_core::units::Length;
-use joinwright_engine::{ChangeKind, Command, Engine, Rejection};
+use joinwright_engine::{
+    Aspect, ChangeKind, Command, Engine, HISTORY_LIMIT, NAME_LIMIT, PIECE_LIMIT, Rejection,
+};
 
 fn bookcase() -> CarcassParams {
     CarcassParams {
@@ -76,18 +78,24 @@ fn adding_a_piece_builds_compiles_and_reports_every_part() {
 }
 
 #[test]
-fn moving_a_shelf_reports_only_that_shelf() {
+fn moving_a_shelf_moves_it_and_redrills_the_sides() {
     let mut engine = with_bookcase();
     let mut params = bookcase();
     params.fixed_shelves = vec![Length::mm(1064)];
     let applied = engine.apply(update(params)).unwrap();
-    assert_eq!(applied.changes.len(), 1);
-    assert_eq!(applied.changes[0].label, "F");
+    let redrilled = modified(Aspect::Features);
     assert_eq!(
-        applied.changes[0].kind,
-        ChangeKind::Moved {
-            by: Vec3::mm(0, 0, 64)
-        }
+        summary(&applied.changes),
+        [
+            ("A", redrilled.clone()),
+            ("B", redrilled),
+            (
+                "F",
+                ChangeKind::Moved {
+                    by: Vec3::mm(0, 0, 64)
+                }
+            ),
+        ]
     );
 }
 
@@ -117,7 +125,8 @@ fn widening_moves_the_right_side_and_resizes_the_panels() {
         change("C"),
         ChangeKind::Resized {
             from: Vec3::mm(764, 300, 18),
-            to: Vec3::mm(864, 300, 18)
+            to: Vec3::mm(864, 300, 18),
+            moved_by: None
         }
     );
 }
@@ -135,7 +144,7 @@ fn a_rejected_change_leaves_everything_untouched() {
     overlapping.fixed_shelves = vec![Length::mm(1000), Length::mm(1005)];
     match engine.apply(update(overlapping)) {
         Err(Rejection::Template {
-            source: TemplateError::ShelvesTooClose { .. },
+            error: TemplateError::ShelvesTooClose { .. },
             ..
         }) => {}
         other => panic!("expected the shelves to be too close, got {other:?}"),
@@ -186,7 +195,7 @@ fn renaming_and_removing() {
 #[test]
 fn new_pieces_get_fresh_ids() {
     let mut engine = with_bookcase();
-    let applied = engine.apply(add(bookcase())).unwrap();
+    let applied = engine.apply(named("Second")).unwrap();
     assert_eq!(applied.added, Some(PieceId(1)));
 }
 
@@ -242,7 +251,7 @@ fn loading_a_project_evaluates_it_and_starts_a_fresh_history() {
     assert_eq!(loaded.pieces(), engine.pieces());
     assert_eq!(loaded.undo(), Err(Rejection::NothingToUndo));
 
-    let applied = loaded.apply(add(bookcase())).unwrap();
+    let applied = loaded.apply(named("Second")).unwrap();
     assert_eq!(
         applied.added,
         Some(PieceId(1)),
@@ -272,7 +281,7 @@ fn loading_rejects_an_invalid_or_mismatched_project() {
     });
     match engine.load(overlapping) {
         Err(Rejection::Template {
-            source: TemplateError::ShelvesTooClose { .. },
+            error: TemplateError::ShelvesTooClose { .. },
             ..
         }) => {}
         other => panic!("expected the shelves to be too close, got {other:?}"),
@@ -317,18 +326,334 @@ fn loading_rejects_an_invalid_or_mismatched_project() {
     );
 }
 
+fn hardware(engine: &Engine) -> Vec<(String, u32)> {
+    engine
+        .hardware_list()
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.hardware.0, row.quantity))
+        .collect()
+}
+
+type Cut = (String, Length, Length, Length, u32);
+
+fn cuts(engine: &Engine) -> Vec<Cut> {
+    engine
+        .cut_list()
+        .unwrap()
+        .into_iter()
+        .map(|row| {
+            (
+                row.label,
+                row.length,
+                row.width,
+                row.thickness,
+                row.quantity,
+            )
+        })
+        .collect()
+}
+
+fn cut(label: &str, length: i64, width: i64, thickness: i64) -> Cut {
+    (
+        label.to_string(),
+        Length::mm(length),
+        Length::mm(width),
+        Length::mm(thickness),
+        1,
+    )
+}
+
 #[test]
 fn outputs_come_from_the_compiled_pieces() {
-    let engine = with_bookcase();
-    let cuts = engine.cut_list().unwrap();
-    assert_eq!(cuts.len(), 8);
-    let hardware = engine.hardware_list().unwrap();
-    let count = |id: &str| {
-        hardware
-            .iter()
-            .find(|row| row.hardware.0 == id)
-            .map(|row| row.quantity)
+    let mut engine = with_bookcase();
+    // Bottom, top and fixed shelf each meet both sides: six joints, two stations each
+    // in a 300 mm deep box, one cam and one dowel per station. Two adjustable shelves
+    // rest on four pins each.
+    let reference = hardware(&engine);
+    assert_eq!(
+        reference,
+        [
+            ("cam-15".to_string(), 12),
+            ("dowel-8x30".to_string(), 12),
+            ("shelf-pin-5".to_string(), 8),
+        ]
+    );
+    // Banded fronts are cut 2 mm short; the back sits 7 mm deep in each groove.
+    let reference_cuts = cuts(&engine);
+    assert_eq!(
+        reference_cuts,
+        [
+            cut("A", 2000, 298, 18),
+            cut("B", 2000, 298, 18),
+            cut("C", 764, 298, 18),
+            cut("D", 764, 298, 18),
+            cut("E", 1978, 778, 3),
+            cut("F", 764, 284, 18),
+            cut("G", 762, 284, 18),
+            cut("H", 762, 284, 18),
+        ]
+    );
+
+    let mut params = bookcase();
+    params.adjustable_shelves = vec![Length::mm(400)];
+    params.width = Length::mm(900);
+    engine.apply(update(params)).unwrap();
+    assert_eq!(hardware(&engine)[2], ("shelf-pin-5".to_string(), 4));
+    assert_ne!(cuts(&engine), reference_cuts);
+
+    engine.undo().unwrap();
+    assert_eq!(hardware(&engine), reference);
+    assert_eq!(cuts(&engine), reference_cuts);
+}
+
+#[test]
+fn ids_are_never_reused() {
+    let mut engine = with_bookcase();
+    engine
+        .apply(Command::RemovePiece { piece: PieceId(0) })
+        .unwrap();
+    let applied = engine.apply(add(bookcase())).unwrap();
+    assert_eq!(applied.added, Some(PieceId(1)), "after a removal");
+
+    engine.undo().unwrap();
+    let applied = engine.apply(add(bookcase())).unwrap();
+    assert_eq!(applied.added, Some(PieceId(2)), "after an undo");
+}
+
+#[test]
+fn a_project_with_the_last_id_cannot_grow() {
+    let mut project = Project::new(&Catalog::builtin());
+    project.pieces.push(PieceSpec {
+        id: PieceId(u32::MAX),
+        name: "Bookcase".to_string(),
+        template: Template::Carcass(bookcase()),
+    });
+    let mut engine = Engine::new(Catalog::builtin());
+    engine.load(project).unwrap();
+    let before = engine.project().clone();
+
+    assert_eq!(engine.apply(named("Second")), Err(Rejection::TooManyPieces));
+    assert_eq!(engine.project(), &before);
+    assert_eq!(engine.revision(), 1);
+}
+
+fn named(name: &str) -> Command {
+    Command::AddPiece {
+        name: name.to_string(),
+        template: Template::Carcass(bookcase()),
+    }
+}
+
+#[test]
+fn names_must_be_present_short_and_unique() {
+    let mut engine = with_bookcase();
+    assert_eq!(engine.apply(named("")), Err(Rejection::EmptyName));
+    assert_eq!(engine.apply(named("   ")), Err(Rejection::EmptyName));
+    assert_eq!(
+        engine.apply(named(&"x".repeat(NAME_LIMIT + 1))),
+        Err(Rejection::NameTooLong {
+            length: NAME_LIMIT + 1,
+            limit: NAME_LIMIT
+        })
+    );
+    assert!(engine.apply(named(&"é".repeat(NAME_LIMIT))).is_ok());
+    assert_eq!(
+        engine.apply(named("Bookcase")),
+        Err(Rejection::NameTaken("Bookcase".to_string()))
+    );
+    assert_eq!(
+        engine.apply(Command::RenamePiece {
+            piece: PieceId(1),
+            name: "Bookcase".to_string()
+        }),
+        Err(Rejection::NameTaken("Bookcase".to_string()))
+    );
+    assert_eq!(engine.revision(), 2);
+}
+
+#[test]
+fn a_project_holds_a_limited_number_of_pieces() {
+    let mut full = Project::new(&Catalog::builtin());
+    for i in 0..=PIECE_LIMIT {
+        full.pieces.push(PieceSpec {
+            id: PieceId(i as u32),
+            name: format!("Case {i}"),
+            template: Template::Carcass(bookcase()),
+        });
+    }
+    let mut engine = with_bookcase();
+    assert_eq!(
+        engine.load(full.clone()),
+        Err(Rejection::PieceLimit {
+            count: PIECE_LIMIT + 1,
+            limit: PIECE_LIMIT
+        })
+    );
+
+    full.pieces.pop();
+    engine.load(full).unwrap();
+    assert_eq!(
+        engine.apply(named("One more")),
+        Err(Rejection::PieceLimit {
+            count: PIECE_LIMIT + 1,
+            limit: PIECE_LIMIT
+        })
+    );
+}
+
+#[test]
+fn history_keeps_only_the_newest_changes() {
+    let mut engine = with_bookcase();
+    for i in 0..HISTORY_LIMIT {
+        engine
+            .apply(Command::RenamePiece {
+                piece: PieceId(0),
+                name: format!("Case {i}"),
+            })
+            .unwrap();
+    }
+    for _ in 0..HISTORY_LIMIT {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.undo(), Err(Rejection::NothingToUndo));
+    assert_eq!(
+        engine.pieces()[0].name,
+        "Bookcase",
+        "the add was dropped, the first rename undone"
+    );
+}
+
+#[test]
+fn a_change_that_changes_nothing_is_not_kept() {
+    let mut engine = with_bookcase();
+    let same = engine.apply(update(bookcase())).unwrap();
+    assert_eq!((same.revision, same.changes.len()), (1, 0));
+    let same = engine
+        .apply(Command::RenamePiece {
+            piece: PieceId(0),
+            name: "Bookcase".to_string(),
+        })
+        .unwrap();
+    assert_eq!((same.revision, same.added), (1, None));
+    engine.undo().unwrap();
+    assert_eq!(engine.undo(), Err(Rejection::NothingToUndo));
+}
+
+fn modified(aspect: Aspect) -> ChangeKind {
+    ChangeKind::Modified {
+        aspects: vec![aspect],
+    }
+}
+
+fn summary(changes: &[joinwright_engine::Change]) -> Vec<(&str, ChangeKind)> {
+    changes
+        .iter()
+        .map(|c| (c.label.as_str(), c.kind.clone()))
+        .collect()
+}
+
+#[test]
+fn a_new_connector_modifies_the_drilled_parts() {
+    let mut engine = with_bookcase();
+    let mut params = bookcase();
+    params.connector = Connector::Confirmat {
+        screw: HardwareId::new("confirmat-7x50"),
     };
-    assert!(count("cam-15").is_some_and(|n| n > 0));
-    assert!(count("shelf-pin-5").is_some_and(|n| n > 0));
+    let applied = engine.apply(update(params)).unwrap();
+    let features = modified(Aspect::Features);
+    assert_eq!(
+        summary(&applied.changes),
+        [
+            ("A", features.clone()),
+            ("B", features.clone()),
+            ("C", features.clone()),
+            ("D", features.clone()),
+            ("F", features),
+        ]
+    );
+}
+
+#[test]
+fn dropping_the_edge_band_modifies_the_banded_parts() {
+    let mut engine = with_bookcase();
+    let mut params = bookcase();
+    params.front_edge_band = None;
+    let applied = engine.apply(update(params)).unwrap();
+    let labels: Vec<&str> = applied.changes.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["A", "B", "C", "D", "F", "G", "H"]);
+    assert!(
+        applied
+            .changes
+            .iter()
+            .all(|c| c.kind == modified(Aspect::EdgeBanding))
+    );
+}
+
+#[test]
+fn a_taller_case_moves_the_top_and_resizes_the_sides_and_back() {
+    let mut engine = with_bookcase();
+    let mut params = bookcase();
+    params.height = Length::mm(2100);
+    let applied = engine.apply(update(params)).unwrap();
+    let side = ChangeKind::Resized {
+        from: Vec3::mm(18, 300, 2000),
+        to: Vec3::mm(18, 300, 2100),
+        moved_by: None,
+    };
+    assert_eq!(
+        summary(&applied.changes),
+        [
+            ("A", side.clone()),
+            ("B", side),
+            (
+                "D",
+                ChangeKind::Moved {
+                    by: Vec3::mm(0, 0, 100)
+                }
+            ),
+            (
+                "E",
+                ChangeKind::Resized {
+                    from: Vec3::mm(778, 3, 1978),
+                    to: Vec3::mm(778, 3, 2078),
+                    moved_by: None
+                }
+            ),
+            // The shelf stays put, but its fittings are placed relative to the middle of
+            // the case, which moved up.
+            ("F", modified(Aspect::Features)),
+        ]
+    );
+}
+
+#[test]
+fn loading_reports_the_old_parts_removed_then_the_new_ones_added() {
+    let mut engine = with_bookcase();
+    let mut project = engine.project().clone();
+    project.pieces[0].id = PieceId(5);
+    let applied = engine.load(project).unwrap();
+    assert_eq!(applied.changes.len(), 16);
+    assert!(
+        applied.changes[..8]
+            .iter()
+            .all(|c| c.kind == ChangeKind::Removed && c.piece == PieceId(0))
+    );
+    assert!(
+        applied.changes[8..]
+            .iter()
+            .all(|c| c.kind == ChangeKind::Added && c.piece == PieceId(5))
+    );
+    let applied = engine.apply(named("Next")).unwrap();
+    assert_eq!(applied.added, Some(PieceId(6)));
+}
+
+#[test]
+fn rejections_explain_themselves() {
+    let mut engine = with_bookcase();
+    let mut narrow = bookcase();
+    narrow.width = Length::mm(100);
+    let text = engine.apply(update(narrow)).unwrap_err().to_string();
+    assert!(text.starts_with("piece 0 \"Bookcase\": "), "{text}");
+    assert!(text.contains("must be at least"), "{text}");
 }

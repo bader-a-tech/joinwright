@@ -4,9 +4,9 @@
 
 mod changes;
 
-pub use changes::{Change, ChangeKind};
+pub use changes::{Aspect, Change, ChangeKind};
 
-use joinwright_check::{Issue, Report, validate};
+use joinwright_check::{Code, Issue, Report, validate};
 use joinwright_core::catalog::Catalog;
 use joinwright_core::piece::{Piece, PieceId};
 use joinwright_core::project::{PieceSpec, Project, SCHEMA_VERSION};
@@ -15,27 +15,49 @@ use joinwright_joinery::{JoineryError, compile};
 use joinwright_output::cutlist::{CutListError, CutListRow, cut_list};
 use joinwright_output::hardware::{HardwareListError, HardwareRow, hardware_list};
 use std::collections::BTreeSet;
+use std::fmt::Write;
 use thiserror::Error;
 
+/// The most kept changes undo can step back through. Older ones are dropped.
+pub const HISTORY_LIMIT: usize = 200;
+
+/// The most pieces a project can hold.
+pub const PIECE_LIMIT: usize = 200;
+
+/// The longest piece name, in characters.
+pub const NAME_LIMIT: usize = 200;
+
+/// How many issues a rejected design lists in its message.
+const SHOWN_ISSUES: usize = 10;
+
+/// A change to the design.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+    /// Adds a piece built from `template`. The engine picks its id.
     AddPiece { name: String, template: Template },
+    /// Gives a piece new template parameters.
     UpdatePiece { piece: PieceId, template: Template },
+    /// Gives a piece a new name.
     RenamePiece { piece: PieceId, name: String },
+    /// Takes a piece out of the project.
     RemovePiece { piece: PieceId },
 }
 
 /// What a kept change did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Applied {
+    /// The revision the design is at now.
     pub revision: u64,
     /// The id given to a piece this change added.
     pub added: Option<PieceId>,
+    /// Every part the change touched.
     pub changes: Vec<Change>,
     /// Issues that don't block the change.
     pub warnings: Vec<Issue>,
 }
 
+/// Why a change, undo, redo or load was refused. The design is untouched, and the
+/// message says everything a client needs to put it right.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Rejection {
     #[error("there is no piece {}", .0 .0)]
@@ -46,21 +68,31 @@ pub enum Rejection {
     DuplicatePieceId(PieceId),
     #[error("project schema {found} is not one this build supports (1 to {supported})")]
     UnsupportedSchema { found: u32, supported: u32 },
+    #[error("every piece id has been used, so no new piece can be added")]
+    TooManyPieces,
+    #[error("the project would hold {count} pieces, more than the {limit} allowed")]
+    PieceLimit { count: usize, limit: usize },
+    #[error("a piece name can't be empty")]
+    EmptyName,
+    #[error("a piece name can be at most {limit} characters, this one has {length}")]
+    NameTooLong { length: usize, limit: usize },
+    #[error("another piece is already called {0:?}")]
+    NameTaken(String),
     #[error("the saved design no longer passes its checks: {0}")]
     HistoryInvalid(String),
-    #[error("piece {piece:?}: {source}")]
+    #[error("piece {} {piece:?}: {error}", .id.0)]
     Template {
+        id: PieceId,
         piece: String,
-        #[source]
-        source: TemplateError,
+        error: TemplateError,
     },
-    #[error("piece {piece:?}: {source}")]
+    #[error("piece {} {piece:?}: {error}", .id.0)]
     Joinery {
+        id: PieceId,
         piece: String,
-        #[source]
-        source: JoineryError,
+        error: JoineryError,
     },
-    #[error("the design has {} problem(s)", .0.issues.len())]
+    #[error("{}", describe(.0))]
     Invalid(Report),
     #[error("there is nothing to undo")]
     NothingToUndo,
@@ -68,12 +100,50 @@ pub enum Rejection {
     NothingToRedo,
 }
 
+/// The problems in a rejected design, one per line, at most `SHOWN_ISSUES` of them.
+fn describe(report: &Report) -> String {
+    let count = report.issues.len();
+    let plural = if count == 1 { "" } else { "s" };
+    let mut text = format!("the design has {count} problem{plural}:");
+    for issue in report.issues.iter().take(SHOWN_ISSUES) {
+        let _ = write!(
+            text,
+            "\n  {} {:?} [{}]: {}",
+            code_name(issue.code),
+            issue.piece,
+            issue.parts.join(", "),
+            issue.message
+        );
+    }
+    if count > SHOWN_ISSUES {
+        let _ = write!(text, "\n  and {} more", count - SHOWN_ISSUES);
+    }
+    text
+}
+
+/// A code as clients see it in JSON, such as `HOLES_COLLIDE`.
+fn code_name(code: Code) -> String {
+    let mut name = String::new();
+    for (i, c) in format!("{code:?}").chars().enumerate() {
+        if c.is_ascii_uppercase() && i > 0 {
+            name.push('_');
+        }
+        name.push(c.to_ascii_uppercase());
+    }
+    name
+}
+
+/// Owns the project and its compiled pieces, and keeps the undo history.
 #[derive(Debug)]
 pub struct Engine {
     catalog: Catalog,
     project: Project,
     pieces: Vec<Piece>,
+    warnings: Vec<Issue>,
     revision: u64,
+    /// The id the next added piece gets. It only grows, so an id is never reused,
+    /// even after a removal or an undo.
+    next_id: u64,
     undo: Vec<Project>,
     redo: Vec<Project>,
 }
@@ -86,16 +156,20 @@ impl Engine {
             catalog,
             project,
             pieces: Vec::new(),
+            warnings: Vec::new(),
             revision: 0,
+            next_id: 0,
             undo: Vec::new(),
             redo: Vec::new(),
         }
     }
 
+    /// The catalog every piece is built against.
     pub fn catalog(&self) -> &Catalog {
         &self.catalog
     }
 
+    /// The current design's decisions.
     pub fn project(&self) -> &Project {
         &self.project
     }
@@ -105,20 +179,29 @@ impl Engine {
         &self.pieces
     }
 
-    /// Goes up by one for every kept change, undo and redo.
+    /// Goes up by one for every kept change, undo, redo and load.
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
-    /// Applies a change, or rejects it and leaves everything as it was.
+    /// Applies a change, or rejects it and leaves everything as it was. A change that
+    /// alters nothing returns the current state and adds nothing to the history.
     pub fn apply(&mut self, command: Command) -> Result<Applied, Rejection> {
         let mut next = self.project.clone();
-        let added = edit(&mut next, command)?;
+        let added = edit(&mut next, command, self.next_id)?;
+        if added.is_none() && next == self.project {
+            return Ok(self.current());
+        }
+        check_project(&next)?;
         let (pieces, report) = evaluate(&next, &self.catalog)?;
+        if let Some(id) = added {
+            self.next_id = u64::from(id.0) + 1;
+        }
         let previous = std::mem::replace(&mut self.project, next);
-        self.undo.push(previous);
+        remember(&mut self.undo, previous);
         self.redo.clear();
-        Ok(self.replace(pieces, report, added))
+        let changes = changes::diff(&self.pieces, &pieces);
+        Ok(self.replace(pieces, report, added, changes))
     }
 
     /// Steps back to the design before the last kept change.
@@ -148,13 +231,15 @@ impl Engine {
         };
         let current = std::mem::replace(&mut self.project, project);
         match direction {
-            Direction::Back => self.redo.push(current),
-            Direction::Forward => self.undo.push(current),
+            Direction::Back => remember(&mut self.redo, current),
+            Direction::Forward => remember(&mut self.undo, current),
         }
-        Ok(self.replace(pieces, report, None))
+        let changes = changes::diff(&self.pieces, &pieces);
+        Ok(self.replace(pieces, report, None, changes))
     }
 
-    /// Replaces the whole design with a loaded project and clears the history.
+    /// Replaces the whole design with a loaded project and clears the history. Every
+    /// old part is reported removed and every new one added.
     pub fn load(&mut self, project: Project) -> Result<Applied, Rejection> {
         if project.schema_version == 0 || project.schema_version > SCHEMA_VERSION {
             return Err(Rejection::UnsupportedSchema {
@@ -168,15 +253,19 @@ impl Engine {
                 loaded: self.catalog.version.clone(),
             });
         }
-        let mut seen = BTreeSet::new();
-        if let Some(spec) = project.pieces.iter().find(|spec| !seen.insert(spec.id)) {
-            return Err(Rejection::DuplicatePieceId(spec.id));
-        }
+        check_project(&project)?;
         let (pieces, report) = evaluate(&project, &self.catalog)?;
+        self.next_id = project
+            .pieces
+            .iter()
+            .map(|spec| u64::from(spec.id.0) + 1)
+            .max()
+            .unwrap_or(0);
         self.project = project;
         self.undo.clear();
         self.redo.clear();
-        Ok(self.replace(pieces, report, None))
+        let changes = changes::replaced(&self.pieces, &pieces);
+        Ok(self.replace(pieces, report, None, changes))
     }
 
     /// The cut list of the current, compiled pieces.
@@ -189,15 +278,29 @@ impl Engine {
         hardware_list(&self.pieces, &self.catalog)
     }
 
-    fn replace(&mut self, pieces: Vec<Piece>, report: Report, added: Option<PieceId>) -> Applied {
-        let changes = changes::diff(&self.pieces, &pieces);
-        self.pieces = pieces;
-        self.revision += 1;
+    fn current(&self) -> Applied {
         Applied {
             revision: self.revision,
-            added,
+            added: None,
+            changes: Vec::new(),
+            warnings: self.warnings.clone(),
+        }
+    }
+
+    fn replace(
+        &mut self,
+        pieces: Vec<Piece>,
+        report: Report,
+        added: Option<PieceId>,
+        changes: Vec<Change>,
+    ) -> Applied {
+        self.pieces = pieces;
+        self.warnings = report.issues;
+        self.revision += 1;
+        Applied {
             changes,
-            warnings: report.issues,
+            added,
+            ..self.current()
         }
     }
 }
@@ -209,10 +312,22 @@ enum Direction {
     Forward,
 }
 
-fn edit(project: &mut Project, command: Command) -> Result<Option<PieceId>, Rejection> {
+/// Pushes onto a history stack, dropping the oldest entry past `HISTORY_LIMIT`.
+fn remember(stack: &mut Vec<Project>, project: Project) {
+    stack.push(project);
+    if stack.len() > HISTORY_LIMIT {
+        stack.remove(0);
+    }
+}
+
+fn edit(
+    project: &mut Project,
+    command: Command,
+    next_id: u64,
+) -> Result<Option<PieceId>, Rejection> {
     match command {
         Command::AddPiece { name, template } => {
-            let id = PieceId(project.pieces.iter().map(|p| p.id.0 + 1).max().unwrap_or(0));
+            let id = PieceId(u32::try_from(next_id).map_err(|_| Rejection::TooManyPieces)?);
             project.pieces.push(PieceSpec { id, name, template });
             Ok(Some(id))
         }
@@ -243,6 +358,39 @@ fn spec(project: &mut Project, id: PieceId) -> Result<&mut PieceSpec, Rejection>
         .ok_or(Rejection::UnknownPiece(id))
 }
 
+/// The limits and rules on the project as a whole: how many pieces, unique ids, and
+/// names that are present, short enough and not shared.
+fn check_project(project: &Project) -> Result<(), Rejection> {
+    let count = project.pieces.len();
+    if count > PIECE_LIMIT {
+        return Err(Rejection::PieceLimit {
+            count,
+            limit: PIECE_LIMIT,
+        });
+    }
+    let mut ids = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for spec in &project.pieces {
+        if !ids.insert(spec.id) {
+            return Err(Rejection::DuplicatePieceId(spec.id));
+        }
+        if spec.name.trim().is_empty() {
+            return Err(Rejection::EmptyName);
+        }
+        let length = spec.name.chars().count();
+        if length > NAME_LIMIT {
+            return Err(Rejection::NameTooLong {
+                length,
+                limit: NAME_LIMIT,
+            });
+        }
+        if !names.insert(spec.name.as_str()) {
+            return Err(Rejection::NameTaken(spec.name.clone()));
+        }
+    }
+    Ok(())
+}
+
 /// Builds, compiles and validates every piece. Any error rejects the whole project.
 fn evaluate(project: &Project, catalog: &Catalog) -> Result<(Vec<Piece>, Report), Rejection> {
     let mut pieces = Vec::new();
@@ -250,13 +398,15 @@ fn evaluate(project: &Project, catalog: &Catalog) -> Result<(Vec<Piece>, Report)
         let built = spec
             .template
             .build(spec.id, &spec.name, catalog)
-            .map_err(|source| Rejection::Template {
+            .map_err(|error| Rejection::Template {
+                id: spec.id,
                 piece: spec.name.clone(),
-                source,
+                error,
             })?;
-        let compiled = compile(&built, catalog).map_err(|source| Rejection::Joinery {
+        let compiled = compile(&built, catalog).map_err(|error| Rejection::Joinery {
+            id: spec.id,
             piece: spec.name.clone(),
-            source,
+            error,
         })?;
         pieces.push(compiled);
     }
@@ -276,7 +426,8 @@ fn check(pieces: &[Piece], catalog: &Catalog) -> Result<Report, Rejection> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use joinwright_check::Code;
+    use joinwright_check::Severity;
+    use joinwright_core::connection::ConnectionId;
     use joinwright_core::hardware::HardwareId;
     use joinwright_core::material::{EdgeBandId, MaterialId};
     use joinwright_core::template::{BackStyle, CarcassParams, Connector, TopBottomStyle};
@@ -309,11 +460,12 @@ mod tests {
     }
 
     /// Everything a failed restore must leave as it was.
-    fn state(engine: &Engine) -> (Project, Vec<Piece>, u64, Vec<Project>, Vec<Project>) {
+    fn state(engine: &Engine) -> (Project, Vec<Piece>, u64, u64, Vec<Project>, Vec<Project>) {
         (
             engine.project.clone(),
             engine.pieces.clone(),
             engine.revision,
+            engine.next_id,
             engine.undo.clone(),
             engine.redo.clone(),
         )
@@ -348,10 +500,15 @@ mod tests {
     fn a_failed_undo_changes_nothing() {
         let mut engine = engine_with_a_broken_catalog(false);
         let before = state(&engine);
-        assert!(matches!(engine.undo(), Err(Rejection::HistoryInvalid(_))));
+        let rejection = engine.undo().unwrap_err();
+        assert_eq!(
+            rejection.to_string(),
+            "the saved design no longer passes its checks: \
+             piece 0 \"Bookcase\": unknown material \"hdf-3\""
+        );
         assert_eq!(state(&engine), before);
-        assert_eq!(before.3.len(), 2);
-        assert!(before.4.is_empty());
+        assert_eq!(before.4.len(), 2);
+        assert!(before.5.is_empty());
     }
 
     #[test]
@@ -360,7 +517,7 @@ mod tests {
         let before = state(&engine);
         assert!(matches!(engine.redo(), Err(Rejection::HistoryInvalid(_))));
         assert_eq!(state(&engine), before);
-        assert_eq!((before.3.len(), before.4.len()), (1, 1));
+        assert_eq!((before.4.len(), before.5.len()), (1, 1));
     }
 
     #[test]
@@ -384,8 +541,95 @@ mod tests {
             Err(Rejection::Invalid(report)) => {
                 assert!(report.has_errors());
                 assert!(report.codes().contains(&Code::Collision), "{report:?}");
+                let text = Rejection::Invalid(report).to_string();
+                assert!(
+                    text.contains("\n  COLLISION \"Bookcase\" [F, G]: "),
+                    "{text}"
+                );
             }
             other => panic!("expected an invalid design, got {other:?}"),
+        }
+    }
+
+    fn issue(n: usize) -> Issue {
+        Issue {
+            code: Code::HolesCollide,
+            severity: Severity::Error,
+            piece: "Hall".to_string(),
+            parts: vec!["A".to_string(), "C".to_string()],
+            message: format!("problem {n}"),
+        }
+    }
+
+    #[test]
+    fn a_rejected_design_lists_its_first_ten_problems() {
+        let one = Rejection::Invalid(Report {
+            issues: vec![issue(1)],
+        });
+        assert_eq!(
+            one.to_string(),
+            "the design has 1 problem:\n  HOLES_COLLIDE \"Hall\" [A, C]: problem 1"
+        );
+
+        let many = Rejection::Invalid(Report {
+            issues: (1..=12).map(issue).collect(),
+        });
+        let text = many.to_string();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 12);
+        assert_eq!(lines[0], "the design has 12 problems:");
+        assert_eq!(lines[10], "  HOLES_COLLIDE \"Hall\" [A, C]: problem 10");
+        assert_eq!(lines[11], "  and 2 more");
+    }
+
+    #[test]
+    fn template_and_joinery_rejections_name_the_piece() {
+        let template = Rejection::Template {
+            id: PieceId(3),
+            piece: "Hall".to_string(),
+            error: TemplateError::UnknownMaterial("oak".to_string()),
+        };
+        assert_eq!(
+            template.to_string(),
+            "piece 3 \"Hall\": unknown material \"oak\""
+        );
+        let joinery = Rejection::Joinery {
+            id: PieceId(3),
+            piece: "Hall".to_string(),
+            error: JoineryError::MissingPart {
+                connection: ConnectionId(4),
+            },
+        };
+        assert_eq!(
+            joinery.to_string(),
+            "piece 3 \"Hall\": connection 4 refers to a part that does not exist"
+        );
+        assert!(std::error::Error::source(&joinery).is_none());
+    }
+
+    #[test]
+    fn code_names_match_the_json_names() {
+        use Code::*;
+        for code in [
+            PartSize,
+            DuplicateId,
+            DuplicateLabel,
+            MissingPart,
+            SelfConnection,
+            BandOnFace,
+            UnknownMaterial,
+            ThicknessMismatch,
+            ThicknessAxis,
+            GrainAxis,
+            CutList,
+            PanelExceedsSheet,
+            Unconnected,
+            Collision,
+            HolesCollide,
+            HolesMeet,
+            FeatureOutOfRange,
+        ] {
+            assert_eq!(serde_json::to_value(code).unwrap(), code_name(code));
         }
     }
 }

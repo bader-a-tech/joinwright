@@ -193,6 +193,7 @@ dependencies = [
  "joinwright-core",
  "joinwright-joinery",
  "joinwright-output",
+ "serde_json",
  "thiserror",
 ]
 
