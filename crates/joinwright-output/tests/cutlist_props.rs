@@ -26,7 +26,7 @@ fn back(choice: u8) -> BackStyle {
         },
         _ => BackStyle::Applied {
             material: MaterialId::new("birch-ply-18"),
-            screw,
+            screw: HardwareId::new("screw-4x30"),
         },
     }
 }

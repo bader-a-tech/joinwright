@@ -44,6 +44,10 @@
     {
       "id": "screw-3.5x16", "name_key": "hardware-screw-3-5x16", "kind": "screw",
       "diameter": "3.5", "length": "16", "pilot_diameter": "2"
+    },
+    {
+      "id": "screw-4x30", "name_key": "hardware-screw-4x30", "kind": "screw",
+      "diameter": "4", "length": "30", "pilot_diameter": "2.5"
     }
   ],
   "rules": {

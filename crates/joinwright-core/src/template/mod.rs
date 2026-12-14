@@ -58,6 +58,12 @@ pub enum TemplateError {
         groove: Length,
         required: Length,
     },
+    #[error("screw {screw:?} is {length} mm long, too short to fix a {thickness} mm back")]
+    ScrewTooShortForBack {
+        screw: String,
+        length: Length,
+        thickness: Length,
+    },
 }
 
 impl Template {

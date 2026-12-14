@@ -118,6 +118,28 @@ fn applied_back_covers_the_rear_and_shortens_the_box() {
 }
 
 #[test]
+fn applied_back_needs_a_screw_longer_than_the_board() {
+    let mut params = bookcase();
+    params.back = BackStyle::Applied {
+        material: MaterialId::new("birch-ply-18"),
+        screw: HardwareId::new("screw-3.5x16"),
+    };
+    assert_eq!(
+        build(&params).unwrap_err(),
+        TemplateError::ScrewTooShortForBack {
+            screw: "screw-3.5x16".to_string(),
+            length: Length::mm(16),
+            thickness: Length::mm(18)
+        }
+    );
+    params.back = BackStyle::Applied {
+        material: MaterialId::new("birch-ply-18"),
+        screw: HardwareId::new("screw-4x30"),
+    };
+    assert!(build(&params).is_ok());
+}
+
+#[test]
 fn open_back_has_no_back_panel() {
     let mut params = bookcase();
     params.back = BackStyle::Open;

@@ -361,10 +361,20 @@ fn back_layout(back: &BackStyle, catalog: &Catalog) -> Result<BackLayout, Templa
             thickness: material_thickness(material, catalog)?,
         },
         BackStyle::Applied { material, screw } => {
-            hardware_kind(screw, catalog, "screw")?;
+            let HardwareKind::Screw(spec) = hardware_kind(screw, catalog, "screw")? else {
+                unreachable!("hardware_kind returned a screw");
+            };
+            let thickness = material_thickness(material, catalog)?;
+            if spec.length <= thickness {
+                return Err(TemplateError::ScrewTooShortForBack {
+                    screw: screw.0.clone(),
+                    length: spec.length,
+                    thickness,
+                });
+            }
             BackLayout::Applied {
                 material: material.clone(),
-                thickness: material_thickness(material, catalog)?,
+                thickness,
                 screw: screw.clone(),
             }
         }
