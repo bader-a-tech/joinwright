@@ -4,6 +4,7 @@ use joinwright_core::geometry::{Direction, Vec3};
 use joinwright_core::material::MaterialId;
 use joinwright_core::part::{Part, Role};
 use joinwright_core::piece::PieceId;
+use joinwright_core::project::{Project, ProjectError};
 use joinwright_core::template::{CarcassParams, Template};
 use joinwright_engine::{Engine, Rejection};
 use rmcp::model::{CallToolResult, ContentBlock};
@@ -29,11 +30,38 @@ pub(crate) fn refused(rejection: &Rejection) -> CallToolResult {
 
 /// Arguments that don't fit the tool's input schema, refused before the engine sees them.
 pub(crate) fn invalid_arguments(detail: &str) -> CallToolResult {
-    let message = format!("the arguments don't fit this tool's input schema: {detail}");
-    error(
-        json!({ "code": "INVALID_ARGUMENTS", "message": message }),
-        message,
+    coded(
+        "INVALID_ARGUMENTS",
+        format!("the arguments don't fit this tool's input schema: {detail}"),
     )
+}
+
+/// A project the engine never saw because it could not be read: bad JSON for a
+/// project, an unsupported schema version or two pieces sharing an id.
+pub(crate) fn invalid_project(error: &ProjectError) -> CallToolResult {
+    coded("INVALID_PROJECT", error.to_string())
+}
+
+/// A cut list or hardware list that could not be made. A valid design never gives one.
+pub(crate) fn output_failed(error: &impl std::fmt::Display) -> CallToolResult {
+    coded("OUTPUT_FAILED", error.to_string())
+}
+
+fn coded(code: &str, message: String) -> CallToolResult {
+    error(json!({ "code": code, "message": message }), message)
+}
+
+/// Rows for programs, and the same rows as CSV for a person or a spreadsheet.
+#[derive(Serialize)]
+pub(crate) struct Output<'a, R> {
+    pub(crate) rows: &'a [R],
+    pub(crate) csv: String,
+}
+
+/// The project file, as one JSON object `import_project` takes back.
+#[derive(Serialize)]
+pub(crate) struct Export<'a> {
+    pub(crate) project: &'a Project,
 }
 
 fn error(body: Value, message: String) -> CallToolResult {

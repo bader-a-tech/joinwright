@@ -4,6 +4,7 @@ mod views;
 
 use joinwright_core::catalog::Catalog;
 use joinwright_core::piece::PieceId;
+use joinwright_core::project::Project;
 use joinwright_core::template::{CarcassParams, Template};
 use joinwright_engine::{Applied, Command, Engine, Rejection};
 use rmcp::handler::server::wrapper::Parameters;
@@ -129,6 +130,17 @@ struct RemovePieceArgs {
     piece_id: u32,
 }
 
+/// Arguments of `import_project`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImportProjectArgs {
+    /// The project file as one JSON object: the `project` object export_project
+    /// returns, or the contents of a saved project file. It needs
+    /// `schema_version`, `catalog_version` (matching get_catalog's `version`) and
+    /// `pieces`, each with `id`, `name`, `template` and that template's parameters.
+    project: serde_json::Map<String, serde_json::Value>,
+}
+
 #[tool_router]
 impl JoinwrightServer {
     #[tool(
@@ -238,6 +250,63 @@ impl JoinwrightServer {
     async fn get_design(&self) -> CallToolResult {
         let engine = self.engine.lock().await;
         views::structured(&views::design(&engine))
+    }
+
+    #[tool(
+        description = "The cut list of the current design: one row per part to cut, with its piece, role, material, finished length, width and thickness in millimeters, quantity, grain and banded edges (L1 and L2 are the long edges, W1 and W2 the short ones). `rows` is for reading and `csv` is the same list ready for a spreadsheet or panel saw optimizer."
+    )]
+    async fn get_cut_list(&self) -> CallToolResult {
+        let engine = self.engine.lock().await;
+        match engine.cut_list() {
+            Ok(rows) => views::structured(&views::Output {
+                csv: joinwright_output::cutlist::to_csv(&rows),
+                rows: &rows,
+            }),
+            Err(error) => views::output_failed(&error),
+        }
+    }
+
+    #[tool(
+        description = "The hardware list of the current design: every fitting to buy (cam locks, dowels, shelf pins, screws) by catalog id, with how many. `rows` is for reading and `csv` is the same list for a spreadsheet."
+    )]
+    async fn get_hardware_list(&self) -> CallToolResult {
+        let engine = self.engine.lock().await;
+        match engine.hardware_list() {
+            Ok(rows) => views::structured(&views::Output {
+                csv: joinwright_output::hardware::to_csv(&rows),
+                rows: &rows,
+            }),
+            Err(error) => views::output_failed(&error),
+        }
+    }
+
+    #[tool(
+        description = "The current design as a project file: `project` is the whole design (decisions only; parts are rebuilt from it) as one JSON object. Save it to keep the design, or pass it unchanged to import_project to load it again, here or on another server."
+    )]
+    async fn export_project(&self) -> CallToolResult {
+        let engine = self.engine.lock().await;
+        views::structured(&views::Export {
+            project: engine.project(),
+        })
+    }
+
+    #[tool(
+        description = "Replace the whole design with a project file, such as one export_project returned. Every piece is rebuilt and checked first; a project that can't be read is refused with INVALID_PROJECT, and one that fails its checks with the engine's code, and either way the design is unchanged. A loaded project clears the undo history."
+    )]
+    async fn import_project(
+        &self,
+        Parameters(Checked(args)): Parameters<Checked<ImportProjectArgs>>,
+    ) -> CallToolResult {
+        let args = match args {
+            Ok(args) => args,
+            Err(error) => return views::invalid_arguments(&error),
+        };
+        let text = serde_json::Value::Object(args.project).to_string();
+        let project = match Project::from_json(&text) {
+            Ok(project) => project,
+            Err(error) => return views::invalid_project(&error),
+        };
+        self.change(|engine| engine.load(project)).await
     }
 }
 
