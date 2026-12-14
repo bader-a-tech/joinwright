@@ -55,7 +55,7 @@ crates/joinwright-engine/
 - Create: `crates/joinwright-check/tests/common/mod.rs`
 - Test: `crates/joinwright-check/tests/structure.rs`
 
-- [ ] **Step 1: Add the crate**
+- [x] **Step 1: Add the crate**
 
 In the root `Cargo.toml`, add `"crates/joinwright-check"` to `members` (alphabetical) and under `[workspace.dependencies]`:
 
@@ -90,7 +90,7 @@ proptest.workspace = true
 workspace = true
 ```
 
-- [ ] **Step 2: Write the shared test helpers**
+- [x] **Step 2: Write the shared test helpers**
 
 `crates/joinwright-check/tests/common/mod.rs`:
 
@@ -138,7 +138,7 @@ pub fn codes(report: &Report) -> Vec<Code> {
 }
 ```
 
-- [ ] **Step 3: Write the failing tests**
+- [x] **Step 3: Write the failing tests**
 
 `crates/joinwright-check/tests/structure.rs`:
 
@@ -229,12 +229,12 @@ fn reports_serialize_with_stable_codes() {
 
 Add `serde_json.workspace = true` under `[dev-dependencies]` in `crates/joinwright-check/Cargo.toml` for the last test.
 
-- [ ] **Step 4: Run the tests to verify they fail**
+- [x] **Step 4: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-check --test structure`
 Expected: compile errors, for example `unresolved import joinwright_check::validate`.
 
-- [ ] **Step 5: Write the report types**
+- [x] **Step 5: Write the report types**
 
 `crates/joinwright-check/src/report.rs`:
 
@@ -316,7 +316,7 @@ impl Report {
 }
 ```
 
-- [ ] **Step 6: Write the structure checks**
+- [x] **Step 6: Write the structure checks**
 
 `crates/joinwright-check/src/structure.rs`:
 
@@ -432,7 +432,7 @@ pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
 }
 ```
 
-- [ ] **Step 7: Write `validate`**
+- [x] **Step 7: Write `validate`**
 
 `crates/joinwright-check/src/lib.rs`:
 
@@ -464,7 +464,7 @@ pub fn validate(pieces: &[Piece], catalog: &Catalog) -> Report {
 
 The `continue` looks redundant now; Task 2 adds the checks after it.
 
-- [ ] **Step 8: Run the tests to verify they pass**
+- [x] **Step 8: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-check`
 Expected: PASS, 5 tests.
@@ -472,7 +472,7 @@ Expected: PASS, 5 tests.
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: all pass and clean (run `cargo fmt --all` first). If clippy flags the trailing `continue` as needless, replace the loop body with a plain call for now and restore the check in Task 2.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add Cargo.toml Cargo.lock crates/joinwright-check/
@@ -489,7 +489,7 @@ git commit -m "Add the check crate with structure checks"
 - Modify: `crates/joinwright-check/src/lib.rs`
 - Test: `crates/joinwright-check/tests/placement.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `crates/joinwright-check/tests/placement.rs`:
 
@@ -528,12 +528,12 @@ fn a_part_joined_to_nothing_is_reported() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-check --test placement`
 Expected: both tests FAIL, because no sheet or connectivity checks exist yet.
 
-- [ ] **Step 3: Write the sheet check**
+- [x] **Step 3: Write the sheet check**
 
 `crates/joinwright-check/src/sheets.rs`:
 
@@ -574,7 +574,7 @@ pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
 }
 ```
 
-- [ ] **Step 4: Write the connectivity check**
+- [x] **Step 4: Write the connectivity check**
 
 `crates/joinwright-check/src/connectivity.rs`:
 
@@ -617,7 +617,7 @@ pub(crate) fn check(piece: &Piece, out: &mut Vec<Issue>) {
 }
 ```
 
-- [ ] **Step 5: Run them from `validate`**
+- [x] **Step 5: Run them from `validate`**
 
 In `crates/joinwright-check/src/lib.rs`, add `mod connectivity;` and `mod sheets;` (alphabetical) and run them after the structure check, only when it found nothing:
 
@@ -633,7 +633,7 @@ In `crates/joinwright-check/src/lib.rs`, add `mod connectivity;` and `mod sheets
     }
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-check`
 Expected: PASS, including both new tests and the earlier structure tests. The reference bookcase still has no issues.
@@ -641,7 +641,7 @@ Expected: PASS, including both new tests and the earlier structure tests. The re
 Run: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: both clean.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/joinwright-check/
@@ -660,7 +660,7 @@ Two parts may share volume only where a panel sits in a groove cut for it by a c
 - Modify: `crates/joinwright-check/src/lib.rs`
 - Modify: `crates/joinwright-check/tests/placement.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/joinwright-check/tests/placement.rs` (merge the imports):
 
@@ -727,12 +727,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-check`
 Expected: compile errors in `holes.rs` (`cannot find type Hole`), and once it compiles, the two placement tests fail.
 
-- [ ] **Step 3: Write the collision check**
+- [x] **Step 3: Write the collision check**
 
 `crates/joinwright-check/src/collisions.rs`:
 
@@ -777,7 +777,7 @@ fn in_a_groove(piece: &Piece, a: &Part, b: &Part, shared: &Aabb) -> bool {
 }
 ```
 
-- [ ] **Step 4: Write the hole checks**
+- [x] **Step 4: Write the hole checks**
 
 Add above the test module in `crates/joinwright-check/src/holes.rs`:
 
@@ -855,7 +855,7 @@ fn meet(a: &Hole, b: &Hole, behind: Length) -> bool {
 }
 ```
 
-- [ ] **Step 5: Run them from `validate`**
+- [x] **Step 5: Run them from `validate`**
 
 In `crates/joinwright-check/src/lib.rs`, add `mod collisions;` and `mod holes;` (alphabetical) and, after the connectivity check:
 
@@ -864,7 +864,7 @@ In `crates/joinwright-check/src/lib.rs`, add `mod collisions;` and `mod holes;` 
         holes::check(piece, &catalog.rules, &mut issues);
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-check`
 Expected: PASS. The reference bookcase still has no issues: its back sits inside the grooves, and no two connections' holes meet.
@@ -872,7 +872,7 @@ Expected: PASS. The reference bookcase still has no issues: its back sits inside
 Run: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: both clean.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/joinwright-check/
@@ -886,7 +886,7 @@ git commit -m "Check part collisions and holes that run into each other"
 **Files:**
 - Test: `crates/joinwright-check/tests/validate_props.rs`
 
-- [ ] **Step 1: Write the property test**
+- [x] **Step 1: Write the property test**
 
 `crates/joinwright-check/tests/validate_props.rs`:
 
@@ -971,7 +971,7 @@ proptest! {
 }
 ```
 
-- [ ] **Step 2: Run the property test**
+- [x] **Step 2: Run the property test**
 
 Run: `cargo test -p joinwright-check --test validate_props`
 Expected: PASS. If it fails, proptest prints the smallest failing input. Decide whether the template should reject that input (a real design problem the template misses), the validator is wrong, or the generator asks for something physically impossible. Fix the right one and say which in the commit. Never widen the allowed codes to make it pass.
@@ -979,7 +979,7 @@ Expected: PASS. If it fails, proptest prints the smallest failing input. Decide 
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: all pass and clean.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 Delete any `*.proptest-regressions` file the run created, then:
 
@@ -999,7 +999,7 @@ git commit -m "Check that every accepted carcass validates"
 - Create: `crates/joinwright-engine/src/changes.rs`
 - Test: `crates/joinwright-engine/tests/engine.rs`
 
-- [ ] **Step 1: Add the crate**
+- [x] **Step 1: Add the crate**
 
 In the root `Cargo.toml`, add `"crates/joinwright-engine"` to `members` (alphabetical) and under `[workspace.dependencies]`:
 
@@ -1031,7 +1031,7 @@ thiserror.workspace = true
 workspace = true
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `crates/joinwright-engine/tests/engine.rs`:
 
@@ -1162,12 +1162,12 @@ fn new_pieces_get_fresh_ids() {
 }
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-engine`
 Expected: compile errors, for example `unresolved import joinwright_engine::Engine`.
 
-- [ ] **Step 4: Write the change summary**
+- [x] **Step 4: Write the change summary**
 
 `crates/joinwright-engine/src/changes.rs`:
 
@@ -1228,7 +1228,7 @@ pub(crate) fn diff(before: &[Piece], after: &[Piece]) -> Vec<Change> {
 }
 ```
 
-- [ ] **Step 5: Write the engine**
+- [x] **Step 5: Write the engine**
 
 `crates/joinwright-engine/src/lib.rs`:
 
@@ -1399,7 +1399,7 @@ fn evaluate(project: &Project, catalog: &Catalog) -> Result<(Vec<Piece>, Report)
 
 If clippy reports `result_large_err` for `Rejection`, box the large sources (`Box<JoineryError>`, `Box<TemplateError>`) and adjust the tests' patterns, and say so in the report.
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-engine`
 Expected: PASS, 6 tests.
@@ -1407,7 +1407,7 @@ Expected: PASS, 6 tests.
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: all pass and clean.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add Cargo.toml Cargo.lock crates/joinwright-engine/
@@ -1424,7 +1424,7 @@ The engine keeps whole projects on its undo stacks. A project is small (decision
 - Modify: `crates/joinwright-engine/src/lib.rs`
 - Modify: `crates/joinwright-engine/tests/engine.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/joinwright-engine/tests/engine.rs` (merge the imports):
 
@@ -1519,12 +1519,12 @@ fn outputs_come_from_the_compiled_pieces() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-engine`
 Expected: compile errors, for example `no method named undo found for struct Engine`.
 
-- [ ] **Step 3: Add undo, redo, load and the outputs**
+- [x] **Step 3: Add undo, redo, load and the outputs**
 
 Add the two new rejections to `Rejection` in `crates/joinwright-engine/src/lib.rs`, after `CatalogMismatch`:
 
@@ -1619,7 +1619,7 @@ Check `hardware_list`'s real signature in `crates/joinwright-output/src/hardware
 
 A loaded project's next piece id comes from the loaded pieces, so `AddPiece` after a load still gets a fresh id.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-engine`
 Expected: PASS, 11 tests.
@@ -1627,7 +1627,7 @@ Expected: PASS, 11 tests.
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: all pass and clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-engine/
@@ -1643,7 +1643,7 @@ git commit -m "Add undo, redo, loading and outputs to the engine"
 - Modify: `docs/plans/2026-11-29-phase-1-roadmap.md`
 - Modify: `docs/plans/2026-12-15-phase-1b2-validators-engine.md`
 
-- [ ] **Step 1: Update the docs**
+- [x] **Step 1: Update the docs**
 
 - README status: add a short paragraph in my voice saying plan 1B2 adds validators with stable issue codes and a command engine where every change is rebuilt, compiled and checked, with undo and redo, and rejected changes leave the design untouched. The next step is the MCP server.
 - Roadmap progress line: "plans 1A, 1B1 and 1B2 are done". Move any 1B2 notes that were handled out of "Notes for later plans"; keep the ones that weren't (hole edge distance, stale features, and anything else not covered here) and say they move to a later plan.
@@ -1651,12 +1651,12 @@ git commit -m "Add undo, redo, loading and outputs to the engine"
 
 No em or en dashes anywhere.
 
-- [ ] **Step 2: Run everything**
+- [x] **Step 2: Run everything**
 
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: all pass and clean.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add README.md docs/

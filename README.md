@@ -15,7 +15,9 @@ Phase 1 is under way. Its first building block, plan 1A, is done:
 
 Plan 1B1 is done too: every connection compiles into exact holes and grooves on the 32 mm grid (cam and dowel, confirmat, back screws, back grooves, shelf pins), the template rejects boards and screws that don't suit their fittings, and a hardware list is counted from the drilled holes.
 
-Next come validators and the command engine, the geometry kernel, the MCP server, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
+Plan 1B2 adds the validators and the command engine. Every design is checked for parts that overlap, holes that run into each other or into a groove, panels larger than their sheet and parts that aren't joined, and each problem has a stable code. Every change goes through one engine that rebuilds, compiles and checks the whole project, keeps it with undo and redo, or rejects it with every problem listed and the design left untouched. The carcass template also refuses shelves set so close that their panels or fittings clash.
+
+Next comes the MCP server, so any AI client can design with Joinwright, then drawings, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
 
 ## Building
 
