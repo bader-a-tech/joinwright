@@ -3,6 +3,7 @@ mod common;
 use common::{bookcase, codes, compiled};
 use joinwright_check::{Code, Report, validate};
 use joinwright_core::catalog::Catalog;
+use joinwright_core::feature::{Feature, HoleKind};
 use joinwright_core::material::MaterialId;
 use joinwright_core::part::PartId;
 use joinwright_core::piece::Piece;
@@ -224,4 +225,36 @@ fn a_shelf_pin_row_through_a_cam_housing_is_reported() {
     assert_eq!(codes(&report), vec![Code::HolesCollide]);
     let parts: Vec<_> = report.issues.iter().map(|i| i.parts.clone()).collect();
     assert_eq!(parts, vec![vec!["A".to_string()], vec!["B".to_string()]]);
+    assert_eq!(
+        report.issues[0].message,
+        "in part A, the CamHousing hole of connection 0 entering at (18, 37, 42) runs into \
+         the ShelfPin hole of connection 8 entering at (18, 37, 50)"
+    );
+}
+
+#[test]
+fn a_shelf_pin_in_the_back_groove_is_reported() {
+    // The back groove in side A runs from y 286 to 290. A 5 mm pin hole moved to
+    // y 288 cuts into it.
+    let mut piece = compiled(bookcase());
+    let side = piece.parts.iter_mut().find(|p| p.label == "A").unwrap();
+    let pin = side
+        .features
+        .iter_mut()
+        .find_map(|f| match f {
+            Feature::Hole(hole) if hole.kind == HoleKind::ShelfPin => Some(hole),
+            _ => None,
+        })
+        .expect("a shelf pin hole");
+    pin.entry.y = Length::mm(288);
+    let report = validate(&[piece], &Catalog::builtin());
+    assert_eq!(codes(&report), vec![Code::HolesCollide], "{report:?}");
+    assert_eq!(parts_of(&report, Code::HolesCollide), labels(&["A"]));
+    assert!(
+        report.issues[0]
+            .message
+            .contains("runs into the groove of connection"),
+        "{}",
+        report.issues[0].message
+    );
 }

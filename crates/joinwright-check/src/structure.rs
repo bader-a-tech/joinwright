@@ -4,7 +4,8 @@
 
 use crate::report::{Code, Issue};
 use joinwright_core::catalog::Catalog;
-use joinwright_core::geometry::Axis;
+use joinwright_core::feature::{Feature, Hole};
+use joinwright_core::geometry::{Axis, Vec3};
 use joinwright_core::part::{Part, PartId};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
@@ -25,6 +26,86 @@ fn span(part: &Part, axis: Axis) -> Option<Length> {
         .um()
         .checked_sub(part.bounds.min.get(axis).um())
         .map(Length::from_um)
+}
+
+fn coordinate_in_range(um: i64) -> bool {
+    (-MAX_COORDINATE.um()..=MAX_COORDINATE.um()).contains(&um)
+}
+
+fn point_in_range(point: Vec3) -> bool {
+    Axis::ALL
+        .iter()
+        .all(|&axis| coordinate_in_range(point.get(axis).um()))
+}
+
+/// Why a hole cannot be measured safely, if it can't. Later checks build its
+/// envelope, so every point it reaches must lie in range. Nothing here may overflow.
+fn hole_problem(hole: &Hole) -> Option<String> {
+    if hole.depth <= Length::ZERO || hole.diameter <= Length::ZERO {
+        return Some(format!(
+            "has no depth or diameter ({} mm deep, {} mm wide)",
+            hole.depth, hole.diameter
+        ));
+    }
+    let far = format!("reaches more than {MAX_COORDINATE} mm from the origin");
+    if !point_in_range(hole.entry) {
+        return Some(far);
+    }
+    let axis = hole.direction.axis();
+    let start = hole.entry.get(axis).um();
+    let end = if hole.direction.is_positive() {
+        start.checked_add(hole.depth.um())
+    } else {
+        start.checked_sub(hole.depth.um())
+    };
+    if !end.is_some_and(coordinate_in_range) {
+        return Some(far);
+    }
+    let radius = hole.diameter.um() / 2;
+    let across = Axis::ALL
+        .into_iter()
+        .filter(|&other| other != axis)
+        .all(|other| {
+            let center = hole.entry.get(other).um();
+            [center.checked_sub(radius), center.checked_add(radius)]
+                .into_iter()
+                .all(|edge| edge.is_some_and(coordinate_in_range))
+        });
+    if !across {
+        return Some(far);
+    }
+    None
+}
+
+fn check_features(piece: &Piece, part: &Part, out: &mut Vec<Issue>) {
+    let label = part.label.as_str();
+    for feature in &part.features {
+        let problem = match feature {
+            Feature::Hole(hole) => hole_problem(hole).map(|why| {
+                format!(
+                    "part {label} has a {:?} hole from connection {} that {why}",
+                    hole.kind, hole.connection.0
+                )
+            }),
+            Feature::Groove(groove) => {
+                let sane = point_in_range(groove.region.min) && point_in_range(groove.region.max);
+                (!sane).then(|| {
+                    format!(
+                        "part {label} has a groove from connection {} that reaches more than {MAX_COORDINATE} mm from the origin",
+                        groove.connection.0
+                    )
+                })
+            }
+        };
+        if let Some(message) = problem {
+            out.push(Issue::error(
+                Code::FeatureOutOfRange,
+                piece,
+                &[label],
+                message,
+            ));
+        }
+    }
 }
 
 pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
@@ -136,6 +217,7 @@ pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
                 format!("part {label}'s thickness axis is not its thinnest direction"),
             ));
         }
+        check_features(piece, part, out);
         if part.grain_axis == Some(part.thickness_axis) {
             out.push(Issue::error(
                 Code::GrainAxis,

@@ -3,7 +3,9 @@ mod common;
 use common::{bookcase, codes, compiled};
 use joinwright_check::{Code, Severity, validate};
 use joinwright_core::catalog::Catalog;
-use joinwright_core::geometry::{Axis, Direction, Vec3};
+use joinwright_core::connection::ConnectionId;
+use joinwright_core::feature::{Feature, Groove, Hole, HoleKind};
+use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::part::PartId;
 use joinwright_core::units::Length;
@@ -136,6 +138,51 @@ fn hostile_coordinates_are_reported_without_panicking() {
     piece.parts[0].bounds.min = piece.parts[0].bounds.min + far;
     piece.parts[0].bounds.max = piece.parts[0].bounds.max + far;
     assert_eq!(codes(&validate(&[piece], &catalog)), vec![Code::PartSize]);
+}
+
+fn hostile_hole(entry: Vec3, depth: Length, diameter: Length) -> Feature {
+    Feature::Hole(Hole {
+        connection: ConnectionId(0),
+        kind: HoleKind::DowelFace,
+        entry,
+        direction: Direction::PosX,
+        diameter,
+        depth,
+        through: false,
+    })
+}
+
+#[test]
+fn hostile_features_are_reported_without_panicking() {
+    let catalog = Catalog::builtin();
+    let huge = Length::from_um(i64::MAX / 2);
+
+    let mut piece = compiled(bookcase());
+    piece.parts[0]
+        .features
+        .push(hostile_hole(corner(i64::MAX / 2), huge, Length::mm(8)));
+    let report = validate(&[piece], &catalog);
+    assert_eq!(codes(&report), vec![Code::FeatureOutOfRange]);
+    assert_eq!(report.issues.len(), 1);
+    assert_eq!(report.issues[0].parts, vec!["A".to_string()]);
+
+    // Each of these starts in range, but would overflow or leave the range when
+    // measured: a depth running off the end, a diameter too wide, no depth, no width,
+    // and a groove with a corner far away.
+    let near = Vec3::mm(9, 100, 100);
+    let mut piece = compiled(bookcase());
+    let features = &mut piece.parts[0].features;
+    features.push(hostile_hole(near, Length::from_um(i64::MAX), Length::mm(8)));
+    features.push(hostile_hole(near, Length::mm(8), Length::from_um(i64::MAX)));
+    features.push(hostile_hole(near, Length::ZERO, Length::mm(8)));
+    features.push(hostile_hole(near, Length::mm(8), Length::from_um(-8000)));
+    features.push(Feature::Groove(Groove {
+        connection: ConnectionId(0),
+        region: Aabb::from_corners(near, corner(i64::MIN / 2)),
+    }));
+    let report = validate(&[piece], &catalog);
+    assert_eq!(codes(&report), vec![Code::FeatureOutOfRange]);
+    assert_eq!(report.issues.len(), 5, "{report:?}");
 }
 
 #[test]

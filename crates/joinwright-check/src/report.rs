@@ -30,6 +30,7 @@ pub enum Code {
     Collision,
     HolesCollide,
     HolesMeet,
+    FeatureOutOfRange,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
