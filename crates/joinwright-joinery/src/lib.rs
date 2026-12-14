@@ -2,9 +2,11 @@
 
 mod connectors;
 mod frame;
+mod panels;
 mod stations;
 
 pub use frame::{FrameError, JointFrame, edge_to_face, facing};
+pub use panels::{back_groove, shelf_pins};
 pub use stations::{TooShort, dowels, stations};
 
 pub use connectors::{JointContext, back_screws, cam_dowel, confirmat};
