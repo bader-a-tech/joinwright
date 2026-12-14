@@ -1,6 +1,8 @@
 //! Validators: check compiled pieces against the catalog and report every problem.
 
+mod connectivity;
 mod report;
+mod sheets;
 mod structure;
 
 pub use report::{Code, Issue, Report, Severity};
@@ -18,6 +20,8 @@ pub fn validate(pieces: &[Piece], catalog: &Catalog) -> Report {
         if issues.len() > before {
             continue;
         }
+        sheets::check(piece, catalog, &mut issues);
+        connectivity::check(piece, &mut issues);
     }
     Report { issues }
 }
