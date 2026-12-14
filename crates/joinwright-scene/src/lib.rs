@@ -4,4 +4,4 @@
 pub mod scene;
 pub mod watch;
 
-pub use scene::{Block, Cut, Group, OVERCUT, PIECE_GAP_MM, Scene, Solid, build};
+pub use scene::{Block, Cut, Group, OVERCUT, PIECE_GAP, PIECE_GAP_MM, Scene, Solid, build};

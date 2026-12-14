@@ -1,15 +1,27 @@
 //! Polls the design file the MCP server saves, and rebuilds the scene when it changes.
 //! Polling is cheap: a metadata call each time, and the file is read only when its size
-//! or modification time moved. The bytes are compared too, so a rewrite of the same
-//! design doesn't redraw anything.
+//! or modification time moved, or when it changed so recently that the time can't be
+//! trusted. The bytes are compared too, so a rewrite of the same design doesn't redraw
+//! anything.
 
 use crate::scene::{Scene, build};
 use joinwright_core::catalog::Catalog;
 use joinwright_core::project::Project;
 use joinwright_engine::Engine;
+use std::fs::Metadata;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
+/// The largest design file I read. A real design is a few kilobytes; anything near this
+/// is not one, and reading it every poll would stall FreeCAD.
+pub const MAX_DESIGN_BYTES: u64 = 64 * 1024 * 1024;
+
+/// A modification time younger than this may not have ticked since the last write, so
+/// a same-size rewrite could share it. Until a file is this old, I compare bytes.
+const SETTLE: Duration = Duration::from_secs(2);
+
+/// What one poll found.
 #[derive(Debug)]
 pub enum Poll {
     /// Nothing new since the last poll.
@@ -18,20 +30,29 @@ pub enum Poll {
     Missing,
     /// The file changed and this is the new design.
     Changed(Scene),
-    /// The file changed but can't be used; the reason names the file. Reported once per
-    /// version of the file. The last good scene stays on screen.
+    /// The file can't be used: it can't be read, is too big, or doesn't hold a valid
+    /// design. The text names the file and the reason. Each problem is reported once.
+    /// Nothing is drawn, so the caller keeps showing the last good scene.
     Invalid(String),
 }
 
+/// Watches one design file. Call [`DesignWatcher::poll`] on a timer.
 pub struct DesignWatcher {
     path: PathBuf,
     catalog: Catalog,
+    /// Size and modification time of the last file read, once that time had settled.
     stamp: Option<(u64, SystemTime)>,
+    /// The last file read, kept while the file is missing so its return isn't a change.
     bytes: Option<Vec<u8>>,
     missing_reported: bool,
+    /// The last problem reported, so the same one isn't reported every poll.
+    last_error: Option<String>,
+    /// A read that fails once may be the server replacing the file; twice is a problem.
+    read_failed: bool,
 }
 
 impl DesignWatcher {
+    /// Watches `path`, building designs with `catalog`.
     pub fn new(path: PathBuf, catalog: Catalog) -> Self {
         DesignWatcher {
             path,
@@ -39,50 +60,101 @@ impl DesignWatcher {
             stamp: None,
             bytes: None,
             missing_reported: false,
+            last_error: None,
+            read_failed: false,
         }
     }
 
+    /// The file being watched.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
+    /// Looks at the file once and says what changed since the last poll.
+    #[must_use]
     pub fn poll(&mut self) -> Poll {
-        let Ok(meta) = std::fs::metadata(&self.path) else {
-            self.stamp = None;
-            self.bytes = None;
-            if self.missing_reported {
-                return Poll::Unchanged;
+        let meta = match std::fs::metadata(&self.path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                self.stamp = None;
+                self.last_error = None;
+                self.read_failed = false;
+                if self.missing_reported {
+                    return Poll::Unchanged;
+                }
+                self.missing_reported = true;
+                return Poll::Missing;
             }
-            self.missing_reported = true;
-            return Poll::Missing;
+            Err(error) => return self.problem(error.to_string()),
         };
         self.missing_reported = false;
-        let stamp = (
-            meta.len(),
-            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-        );
-        if self.stamp == Some(stamp) {
+        if meta.is_dir() {
+            return self.problem("this is a folder, not a design file".to_string());
+        }
+        if meta.len() > MAX_DESIGN_BYTES {
+            return self.problem(format!(
+                "the file is {} bytes, over the limit of {MAX_DESIGN_BYTES}",
+                meta.len()
+            ));
+        }
+        let stamp = settled_stamp(&meta);
+        if stamp.is_some() && self.stamp == stamp {
             return Poll::Unchanged;
         }
-        let Ok(bytes) = std::fs::read(&self.path) else {
-            // The server may be renaming the file over this one right now; try next poll.
-            return Poll::Unchanged;
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // Windows refuses to open a file while it is being replaced, sometimes
+                // as "access denied", so every kind of failure gets one retry.
+                if !self.read_failed {
+                    self.read_failed = true;
+                    return Poll::Unchanged;
+                }
+                return self.problem(error.to_string());
+            }
         };
-        self.stamp = Some(stamp);
+        self.read_failed = false;
+        self.stamp = stamp;
         if self.bytes.as_deref() == Some(&bytes[..]) {
+            self.last_error = None;
             return Poll::Unchanged;
         }
-        let result = self.load(&bytes);
+        let loaded = self.load(&bytes);
         self.bytes = Some(bytes);
-        match result {
-            Ok(scene) => Poll::Changed(scene),
-            Err(reason) => Poll::Invalid(format!("{}: {reason}", self.path.display())),
+        match loaded {
+            Ok(scene) => {
+                self.last_error = None;
+                Poll::Changed(scene)
+            }
+            Err(reason) => {
+                let message = self.message(&reason);
+                self.last_error = Some(message.clone());
+                Poll::Invalid(message)
+            }
         }
+    }
+
+    /// Reports a problem with reaching the file, once until it changes or goes away.
+    fn problem(&mut self, reason: String) -> Poll {
+        let message = self.message(&reason);
+        if self.last_error.as_deref() == Some(message.as_str()) {
+            return Poll::Unchanged;
+        }
+        // The file couldn't be read, so its next good version must count as a change.
+        self.stamp = None;
+        self.last_error = Some(message.clone());
+        Poll::Invalid(message)
+    }
+
+    fn message(&self, reason: &str) -> String {
+        format!("{}: {reason}", self.path.display())
     }
 
     fn load(&self, bytes: &[u8]) -> Result<Scene, String> {
         let text =
             std::str::from_utf8(bytes).map_err(|_| "the file isn't UTF-8 text".to_string())?;
+        // Some editors save UTF-8 with a byte order mark in front.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let project = Project::from_json(text).map_err(|error| error.to_string())?;
         let mut engine = Engine::new(self.catalog.clone());
         engine
@@ -92,23 +164,39 @@ impl DesignWatcher {
     }
 }
 
+/// The file's size and modification time, or `None` when the time is unknown or too
+/// recent to tell two writes apart.
+fn settled_stamp(meta: &Metadata) -> Option<(u64, SystemTime)> {
+    let modified = meta.modified().ok()?;
+    let age = SystemTime::now().duration_since(modified).ok()?;
+    (age > SETTLE).then_some((meta.len(), modified))
+}
+
 /// Where the design lives when nothing else is said: `JOINWRIGHT_DESIGN` if set,
 /// otherwise `Documents/Joinwright/design.json` in the home folder. The caller passes
-/// the two environment values so this stays a pure function.
-pub fn default_design_path(override_path: Option<String>, home: Option<String>) -> PathBuf {
+/// the two environment values so this stays a pure function. With neither, there is no
+/// sensible place, so this says how to name one.
+pub fn default_design_path(
+    override_path: Option<String>,
+    home: Option<String>,
+) -> Result<PathBuf, String> {
     if let Some(path) = override_path.filter(|p| !p.trim().is_empty()) {
-        return PathBuf::from(path);
+        return Ok(PathBuf::from(path));
     }
-    let home = home.unwrap_or_else(|| ".".to_string());
-    PathBuf::from(home)
+    let home = home.filter(|h| !h.trim().is_empty()).ok_or_else(|| {
+        "I can't find your home folder, so I don't know where the design is. \
+         Set JOINWRIGHT_DESIGN to the design file's path."
+            .to_string()
+    })?;
+    Ok(PathBuf::from(home)
         .join("Documents")
         .join("Joinwright")
-        .join("design.json")
+        .join("design.json"))
 }
 
 /// `default_design_path` with the real environment: `JOINWRIGHT_DESIGN`, then
 /// `USERPROFILE` on Windows or `HOME` elsewhere.
-pub fn design_path_from_env() -> PathBuf {
+pub fn design_path_from_env() -> Result<PathBuf, String> {
     let home = std::env::var("USERPROFILE")
         .ok()
         .or_else(|| std::env::var("HOME").ok());

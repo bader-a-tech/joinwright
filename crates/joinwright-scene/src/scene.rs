@@ -8,29 +8,37 @@ use joinwright_core::part::{Part, Role};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
 
-/// Space between pieces laid out side by side, in millimeters.
-pub const PIECE_GAP_MM: f64 = 300.0;
+/// Space between pieces laid out side by side.
+pub const PIECE_GAP: Length = Length::mm(300);
+
+/// `PIECE_GAP` in millimeters.
+pub const PIECE_GAP_MM: f64 = PIECE_GAP.um() as f64 / 1000.0;
 
 /// How far a cutting tool reaches past a face it is flush with. A cut that stops exactly
 /// at a face can leave a skin of zero thickness, so tools go 10 micrometers further.
 pub const OVERCUT: Length = Length::from_um(10);
 
-/// An axis-aligned box: its lowest corner and its size, in millimeters.
+/// An axis-aligned box in millimeters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Block {
+    /// The lowest corner.
     pub origin: [f64; 3],
+    /// The extent along X, Y and Z.
     pub size: [f64; 3],
 }
 
 /// Material to remove from a board.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Cut {
-    /// A drilled hole: `base` is the center of the circle the drill starts from, `axis`
-    /// a unit vector along the drilling direction.
+    /// A drilled hole.
     Cylinder {
+        /// The center of the circle the drill starts from, just outside the face.
         base: [f64; 3],
+        /// A unit vector along the drilling direction.
         axis: [f64; 3],
+        /// Half the drill diameter.
         radius: f64,
+        /// How far the drill goes from `base`, overcut included.
         height: f64,
     },
     /// A groove or rebate.
@@ -44,11 +52,15 @@ pub struct Solid {
     pub key: String,
     /// What the user sees, such as "A side".
     pub label: String,
+    /// What the board does in the piece.
     pub role: Role,
+    /// The catalog id of the board's material, such as "melamine-white-18".
     pub material: String,
     /// Red, green and blue from 0 to 1.
     pub color: (f32, f32, f32),
+    /// The whole board before any cuts.
     pub block: Block,
+    /// Holes and grooves to remove from `block`.
     pub cuts: Vec<Cut>,
 }
 
@@ -57,26 +69,33 @@ pub struct Solid {
 pub struct Group {
     /// `jw<piece id>`, a FreeCAD object name.
     pub key: String,
+    /// The piece's name, such as "Bookcase".
     pub name: String,
+    /// One per board, in the engine's part order.
     pub solids: Vec<Solid>,
 }
 
+/// Everything to draw for a design.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scene {
+    /// One per piece, in the engine's piece order.
     pub groups: Vec<Group>,
 }
 
 /// Builds the scene for a design. Each piece is moved along X so the pieces stand side
-/// by side, `PIECE_GAP_MM` apart, in the order the engine keeps them. Moving is only for
+/// by side, `PIECE_GAP` apart, in the order the engine keeps them. Moving is only for
 /// showing them; the design itself is untouched.
+///
+/// The pieces must come from the engine, which has validated them: unique part labels
+/// within a piece and sizes far from overflow are taken as given here.
 pub fn build(pieces: &[Piece]) -> Scene {
     let mut groups = Vec::new();
-    let mut next_x = 0.0;
+    let mut next_x = Length::ZERO;
     for piece in pieces {
         let Some(bounds) = piece.bounds() else {
             continue;
         };
-        let shift = next_x - mm(bounds.min.x);
+        let shift = next_x - bounds.min.x;
         groups.push(Group {
             key: format!("jw{}", piece.id.0),
             name: piece.name.clone(),
@@ -86,12 +105,12 @@ pub fn build(pieces: &[Piece]) -> Scene {
                 .map(|part| solid(piece, part, shift))
                 .collect(),
         });
-        next_x += mm(bounds.max.x - bounds.min.x) + PIECE_GAP_MM;
+        next_x += bounds.extent(Axis::X) + PIECE_GAP;
     }
     Scene { groups }
 }
 
-fn solid(piece: &Piece, part: &Part, shift: f64) -> Solid {
+fn solid(piece: &Piece, part: &Part, shift: Length) -> Solid {
     let cuts = part
         .features
         .iter()
@@ -140,7 +159,9 @@ fn overcut(region: &Aabb, board: &Aabb) -> Aabb {
 fn color(role: Role) -> (f32, f32, f32) {
     match role {
         Role::Back => (0.78, 0.72, 0.62),
-        _ => (0.94, 0.93, 0.90),
+        Role::Side | Role::Bottom | Role::Top | Role::FixedShelf | Role::AdjustableShelf => {
+            (0.94, 0.93, 0.90)
+        }
     }
 }
 
@@ -148,11 +169,12 @@ fn mm(length: Length) -> f64 {
     length.um() as f64 / 1000.0
 }
 
-fn point(v: Vec3, shift: f64) -> [f64; 3] {
-    [mm(v.x) + shift, mm(v.y), mm(v.z)]
+/// A point in millimeters, moved `shift` along X first, in exact micrometers.
+fn point(v: Vec3, shift: Length) -> [f64; 3] {
+    [mm(v.x + shift), mm(v.y), mm(v.z)]
 }
 
-fn block(b: &Aabb, shift: f64) -> Block {
+fn block(b: &Aabb, shift: Length) -> Block {
     let size = b.size();
     Block {
         origin: point(b.min, shift),

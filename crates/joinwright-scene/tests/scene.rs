@@ -1,44 +1,61 @@
-use joinwright_core::catalog::Catalog;
-use joinwright_core::hardware::HardwareId;
-use joinwright_core::material::{EdgeBandId, MaterialId};
-use joinwright_core::part::Role;
-use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
-use joinwright_core::units::Length;
-use joinwright_engine::{Command, Engine};
-use joinwright_scene::{Cut, OVERCUT, PIECE_GAP_MM, build};
+mod common;
 
-fn bookcase(width: i64) -> CarcassParams {
-    CarcassParams {
-        width: Length::mm(width),
-        height: Length::mm(2000),
-        depth: Length::mm(300),
-        material: MaterialId::new("melamine-white-18"),
-        top_bottom: TopBottomStyle::BetweenSides,
-        back: BackStyle::Grooved {
-            material: MaterialId::new("hdf-3"),
-        },
-        connector: Connector::CamDowel {
-            cam: HardwareId::new("cam-15"),
-            dowel: HardwareId::new("dowel-8x30"),
-        },
-        front_edge_band: Some(EdgeBandId::new("pvc-2")),
-        fixed_shelves: vec![Length::mm(1000)],
-        adjustable_shelves: vec![Length::mm(400), Length::mm(1500)],
-        shelf_pin: HardwareId::new("shelf-pin-5"),
+use common::{assert_all_close, assert_close, engine_with};
+use joinwright_core::catalog::Catalog;
+use joinwright_core::connection::ConnectionId;
+use joinwright_core::feature::{Feature, Hole, HoleKind};
+use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
+use joinwright_core::material::MaterialId;
+use joinwright_core::part::{Part, PartId, Role};
+use joinwright_core::piece::{Piece, PieceId};
+use joinwright_core::units::Length;
+use joinwright_engine::Engine;
+use joinwright_scene::{Cut, OVERCUT, PIECE_GAP_MM, build};
+use std::collections::{BTreeMap, HashSet};
+
+/// An 18 x 300 x 600 side board standing at `x` along X, with the given features.
+fn board(x: i64, features: Vec<Feature>) -> Piece {
+    Piece {
+        id: PieceId(7),
+        name: "Test".to_string(),
+        parts: vec![Part {
+            id: PartId(0),
+            label: "A".to_string(),
+            role: Role::Side,
+            material: MaterialId::new("melamine-white-18"),
+            bounds: Aabb::from_corners(Vec3::mm(x, 0, 0), Vec3::mm(x + 18, 300, 600)),
+            thickness_axis: Axis::X,
+            grain_axis: Some(Axis::Z),
+            edge_banding: BTreeMap::new(),
+            features,
+        }],
+        connections: Vec::new(),
     }
 }
 
-fn engine_with(widths: &[i64]) -> Engine {
-    let mut engine = Engine::new(Catalog::builtin());
-    for (index, width) in widths.iter().enumerate() {
-        engine
-            .apply(Command::AddPiece {
-                name: format!("Bookcase {}", index + 1),
-                template: Template::Carcass(bookcase(*width)),
-            })
-            .expect("the bookcase is valid");
+/// A hole drilled into a board's inner face at `face_x`, going toward -X.
+fn hole(face_x: i64, depth: i64, through: bool) -> Feature {
+    Feature::Hole(Hole {
+        connection: ConnectionId(0),
+        kind: HoleKind::DowelFace,
+        entry: Vec3::mm(face_x, 50, 100),
+        direction: Direction::NegX,
+        diameter: Length::mm(8),
+        depth: Length::mm(depth),
+        through,
+    })
+}
+
+fn cylinder(cut: &Cut) -> ([f64; 3], [f64; 3], f64, f64) {
+    match cut {
+        Cut::Cylinder {
+            base,
+            axis,
+            radius,
+            height,
+        } => (*base, *axis, *radius, *height),
+        Cut::Block(_) => panic!("expected a cylinder, got {cut:?}"),
     }
-    engine
 }
 
 #[test]
@@ -54,7 +71,7 @@ fn every_board_becomes_one_solid_with_a_readable_label() {
     assert_eq!(side.key, "jw0_A");
     assert_eq!(side.label, "A side");
     assert_eq!(side.role, Role::Side);
-    assert_eq!(side.block.size, [18.0, 300.0, 2000.0]);
+    assert_all_close(side.block.size, [18.0, 300.0, 2000.0]);
     let shelf = group
         .solids
         .iter()
@@ -79,24 +96,35 @@ fn holes_become_cylinders_that_start_just_outside_the_face() {
         .solids
         .iter()
         .flat_map(|s| &s.cuts)
-        .filter_map(|c| match c {
-            Cut::Cylinder {
-                base,
-                axis,
-                radius,
-                height,
-            } => Some((*base, *axis, *radius, *height)),
-            Cut::Block(_) => None,
-        })
+        .filter(|c| matches!(c, Cut::Cylinder { .. }))
+        .map(cylinder)
         .collect();
     assert!(!cylinders.is_empty());
     for (_, axis, radius, height) in &cylinders {
         let length: f64 = axis.iter().map(|a| a * a).sum();
-        assert_eq!(length, 1.0, "the drilling direction is a unit vector");
+        assert_close(length, 1.0);
         assert!(*radius > 0.0 && *height > 0.0);
     }
-    // A cam housing is 15 mm across, so radius 7.5, and drilled one overcut deeper.
-    assert!(cylinders.iter().any(|(_, _, r, _)| *r == 7.5));
+    // A cam housing is 15 mm across, so radius 7.5.
+    assert!(cylinders.iter().any(|(_, _, r, _)| (*r - 7.5).abs() < 1e-9));
+}
+
+#[test]
+fn a_blind_hole_starts_one_overcut_outside_and_goes_one_overcut_deeper() {
+    let scene = build(&[board(0, vec![hole(18, 10, false)])]);
+    let (base, axis, radius, height) = cylinder(&scene.groups[0].solids[0].cuts[0]);
+    assert_all_close(base, [18.01, 50.0, 100.0]);
+    assert_all_close(axis, [-1.0, 0.0, 0.0]);
+    assert_close(radius, 4.0);
+    assert_close(height, 10.01);
+}
+
+#[test]
+fn a_through_hole_overcuts_at_both_faces() {
+    let scene = build(&[board(0, vec![hole(18, 18, true)])]);
+    let (base, _, _, height) = cylinder(&scene.groups[0].solids[0].cuts[0]);
+    assert_close(base[0], 18.01);
+    assert_close(height, 18.02);
 }
 
 #[test]
@@ -130,13 +158,6 @@ fn a_groove_reaching_the_board_edge_cuts_past_it() {
     assert!(groove.origin[2] > low[2] && groove_high[2] < high[2]);
 }
 
-fn assert_close(actual: f64, expected: f64) {
-    assert!(
-        (actual - expected).abs() < 1e-9,
-        "{actual} is not {expected}"
-    );
-}
-
 #[test]
 fn pieces_stand_side_by_side_with_a_gap() {
     let engine = engine_with(&[800, 600]);
@@ -147,9 +168,32 @@ fn pieces_stand_side_by_side_with_a_gap() {
             .map(|s| s.block.origin[0])
             .fold(f64::INFINITY, f64::min)
     };
-    assert_eq!(lowest_x(&scene.groups[0]), 0.0);
-    assert_eq!(lowest_x(&scene.groups[1]), 800.0 + PIECE_GAP_MM);
+    assert_close(lowest_x(&scene.groups[0]), 0.0);
+    assert_close(lowest_x(&scene.groups[1]), 800.0 + PIECE_GAP_MM);
     assert_eq!(scene.groups[1].key, "jw1");
+}
+
+#[test]
+fn a_piece_that_starts_away_from_zero_is_moved_to_zero() {
+    let scene = build(&[board(500, vec![hole(518, 10, false)])]);
+    let solid = &scene.groups[0].solids[0];
+    assert_close(solid.block.origin[0], 0.0);
+    // Its holes move with it.
+    let (base, _, _, _) = cylinder(&solid.cuts[0]);
+    assert_close(base[0], 18.01);
+}
+
+#[test]
+fn every_key_in_a_design_is_unique() {
+    let engine = engine_with(&[800, 600, 400]);
+    let scene = build(engine.pieces());
+    let mut keys = HashSet::new();
+    for group in &scene.groups {
+        assert!(keys.insert(group.key.clone()), "{} twice", group.key);
+        for solid in &group.solids {
+            assert!(keys.insert(solid.key.clone()), "{} twice", solid.key);
+        }
+    }
 }
 
 #[test]
