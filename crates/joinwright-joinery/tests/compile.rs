@@ -204,6 +204,21 @@ fn reports_parts_that_do_not_meet() {
 }
 
 #[test]
+fn reports_features_that_leave_their_part() {
+    // Thinning side A from its outer face keeps it touching bottom C, so the frame
+    // still forms, but its face holes now run past the outer face.
+    let mut piece = build(&bookcase());
+    piece.parts[0].bounds.min.x = mm(10);
+    assert_eq!(
+        compile(&piece, &Catalog::builtin()),
+        Err(JoineryError::LeavesPart {
+            connection: ConnectionId(0),
+            label: "A".into()
+        })
+    );
+}
+
+#[test]
 fn reports_holes_too_deep_and_screws_too_short() {
     let mut catalog = Catalog::builtin();
     let dowel = catalog

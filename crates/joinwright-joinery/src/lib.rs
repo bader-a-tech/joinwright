@@ -124,6 +124,11 @@ pub enum JoineryError {
         connection: ConnectionId,
         label: String,
     },
+    #[error("connection {}: a feature leaves part {label}", .connection.0)]
+    LeavesPart {
+        connection: ConnectionId,
+        label: String,
+    },
 }
 
 /// Regenerates every part's holes and grooves from the piece's connections. Existing
@@ -239,7 +244,7 @@ fn place(
         }
     };
     for p in &placed {
-        check_depth(id, piece, p, rules)?;
+        check_feature(id, piece, p, rules)?;
     }
     Ok(placed)
 }
@@ -284,8 +289,9 @@ fn wrong_kind(connection: ConnectionId, id: &HardwareId, expected: &'static str)
     }
 }
 
-/// Rejects a blind hole or groove that leaves less than `min_material_behind_hole`.
-fn check_depth(
+/// Rejects a hole or groove that leaves its part, or a blind one that leaves less than
+/// `min_material_behind_hole`.
+fn check_feature(
     connection: ConnectionId,
     piece: &Piece,
     placed: &Placed,
@@ -294,6 +300,16 @@ fn check_depth(
     let part = piece
         .part(placed.part)
         .expect("features are placed on parts of the piece");
+    let inside = match &placed.feature {
+        Feature::Hole(hole) => part.bounds.contains(&hole.envelope()),
+        Feature::Groove(groove) => part.bounds.contains(&groove.region),
+    };
+    if !inside {
+        return Err(JoineryError::LeavesPart {
+            connection,
+            label: part.label.clone(),
+        });
+    }
     let (depth, available) = match &placed.feature {
         Feature::Hole(hole) if hole.through => return Ok(()),
         Feature::Hole(hole) => (hole.depth, part.bounds.extent(hole.direction.axis())),

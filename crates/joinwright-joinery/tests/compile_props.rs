@@ -9,7 +9,7 @@ use joinwright_joinery::compile;
 use proptest::prelude::*;
 use std::collections::BTreeSet;
 
-const MATERIALS: [&str; 2] = ["melamine-white-18", "birch-ply-18"];
+const MATERIALS: [&str; 3] = ["melamine-white-18", "birch-ply-18", "hdf-3"];
 
 fn back(choice: u8) -> BackStyle {
     let screw = HardwareId::new("screw-3.5x16");
@@ -39,7 +39,7 @@ proptest! {
         width in 300i64..2400,
         height in 300i64..2600,
         depth in 150i64..700,
-        material in 0usize..2,
+        material in 0usize..3,
         back_choice in 0u8..5,
         over_sides in any::<bool>(),
         confirmat in any::<bool>(),
@@ -71,7 +71,9 @@ proptest! {
         };
         let catalog = Catalog::builtin();
         let rules = &catalog.rules;
-        let piece = Template::Carcass(params).build(PieceId(0), "Prop", &catalog).expect("generated params are valid");
+        let Ok(piece) = Template::Carcass(params).build(PieceId(0), "Prop", &catalog) else {
+            return Err(TestCaseError::reject("template rejected the params"));
+        };
         let compiled = compile(&piece, &catalog);
         prop_assert!(compiled.is_ok(), "compile failed: {:?}", compiled);
         let compiled = compiled.unwrap();
