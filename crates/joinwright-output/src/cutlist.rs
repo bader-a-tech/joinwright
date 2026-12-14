@@ -170,7 +170,7 @@ pub fn to_csv(rows: &[CutListRow]) -> String {
 
 /// Quotes a text cell when needed, and neutralizes text a spreadsheet would run as a
 /// formula by prefixing a single quote (the OWASP guidance for CSV injection).
-fn csv_field(text: &str) -> String {
+pub(crate) fn csv_field(text: &str) -> String {
     let text = if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{text}")
     } else {
