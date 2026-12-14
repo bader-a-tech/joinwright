@@ -1,5 +1,6 @@
 //! The Joinwright MCP server. One engine is shared by every session.
 
+pub mod http;
 mod views;
 
 use joinwright_core::catalog::Catalog;
@@ -76,14 +77,36 @@ impl JoinwrightServer {
     /// Runs `work` on the engine on a blocking thread, holding the lock throughout.
     /// Building, compiling and checking a large design can take a while, and this keeps
     /// it off the async workers, so other sessions' transport keeps running meanwhile.
-    async fn with_engine<R: Send + 'static>(
+    ///
+    /// If `work` panics, or the task is cancelled, the caller gets an `INTERNAL_ERROR`
+    /// tool result rather than a panic that would end the session. The lock is a tokio
+    /// mutex, which has no poisoning, and the owned guard moved into the task is
+    /// dropped as the task unwinds, so the next call proceeds normally.
+    ///
+    /// I take no snapshot to roll back to. The engine edits, builds and checks a change
+    /// on a copy, which is where nearly all the work and any likely panic is, and it
+    /// touches its own state only after that passes. What runs after is short
+    /// bookkeeping (the history, the change list and the swap), and a panic there
+    /// would be a bug that a snapshot could only hide, at the cost of cloning the
+    /// whole engine on every change. The error tells the model to look at the design
+    /// again rather than promising it is unchanged.
+    async fn with_engine(
         &self,
-        work: impl FnOnce(&mut Engine) -> R + Send + 'static,
-    ) -> R {
+        work: impl FnOnce(&mut Engine) -> CallToolResult + Send + 'static,
+    ) -> CallToolResult {
         let mut engine = self.engine.clone().lock_owned().await;
         match tokio::task::spawn_blocking(move || work(&mut engine)).await {
             Ok(result) => result,
-            Err(error) => std::panic::resume_unwind(error.into_panic()),
+            Err(error) if error.is_panic() => {
+                let payload = error.into_panic();
+                let detail = payload
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "a panic".to_string());
+                views::internal_error(&detail)
+            }
+            Err(error) => views::internal_error(&error.to_string()),
         }
     }
 
@@ -114,13 +137,22 @@ impl JoinwrightServer {
     }
 }
 
-/// Writes the project next to `path`, then renames it over `path`, so a crash
-/// mid-write never leaves a half-written file.
+/// Writes the project next to `path`, flushes it to disk, then renames it over `path`,
+/// so neither a crash mid-write nor a power cut just after leaves a half-written file.
+///
+/// One process owns a project file. Saves within this process are serialized by the
+/// engine lock, but two processes started on the same file would overwrite each
+/// other's designs and share one temporary file, and that is not supported.
 fn save(project: &Project, path: &Path) -> Result<(), String> {
+    use std::io::Write;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, project.to_json())
+    std::fs::File::create(&tmp)
+        .and_then(|mut file| {
+            file.write_all(project.to_json().as_bytes())?;
+            file.sync_all()
+        })
         .and_then(|()| std::fs::rename(&tmp, path))
         .map_err(|error| {
             let _ = std::fs::remove_file(&tmp);
@@ -496,6 +528,23 @@ mod tests {
         );
         assert!(!PathBuf::from(&tmp).exists());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_engine_work_is_an_internal_error_and_the_server_carries_on() {
+        let server = JoinwrightServer::new(Catalog::builtin());
+        let result = server
+            .with_engine(|_| -> CallToolResult { panic!("boom") })
+            .await;
+        assert_eq!(result.is_error, Some(true));
+        let body = result.structured_content.unwrap();
+        assert_eq!(body["code"], "INTERNAL_ERROR");
+        assert!(body["message"].as_str().unwrap().contains("boom"), "{body}");
+        // The lock was released and the engine still answers.
+        let design = server
+            .with_engine(|engine| views::structured(&views::design(engine)))
+            .await;
+        assert_eq!(design.structured_content.unwrap()["revision"], 0);
     }
 
     #[test]

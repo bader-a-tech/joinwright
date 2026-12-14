@@ -349,6 +349,42 @@ async fn every_kept_change_is_saved_to_the_project_file() {
         .ok("rename_piece", json!({ "piece_id": 0, "name": "Study" }))
         .await;
     assert_eq!(renamed["saved"], true);
+    assert_eq!(renamed["revision"], 2);
+    let saved_name = || {
+        let project = Project::from_json(&std::fs::read_to_string(&file.0).unwrap()).unwrap();
+        project
+            .pieces
+            .iter()
+            .map(|p| p.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(saved_name(), ["Study"]);
+
+    // Undo and redo are kept changes too: each moves the revision on and is saved.
+    let undone = h.ok("undo", json!({})).await;
+    assert_eq!(
+        (undone["revision"].clone(), undone["saved"].clone()),
+        (json!(3), json!(true))
+    );
+    assert_eq!(saved_name(), ["Bookcase"]);
+    let redone = h.ok("redo", json!({})).await;
+    assert_eq!(
+        (redone["revision"].clone(), redone["saved"].clone()),
+        (json!(4), json!(true))
+    );
+    assert_eq!(saved_name(), ["Study"]);
+
+    // So is an import, which replaces the file with the imported design.
+    let mut exported = h.ok("export_project", json!({})).await;
+    exported["project"]["pieces"][0]["name"] = json!("Imported");
+    let imported = h.ok("import_project", exported).await;
+    assert_eq!(
+        (imported["revision"].clone(), imported["saved"].clone()),
+        (json!(5), json!(true))
+    );
+    assert_eq!(saved_name(), ["Imported"]);
+    assert!(!std::path::Path::new(&format!("{}.tmp", file.0.display())).exists());
+
     let design = h.ok("get_design", json!({})).await;
     h.stop().await;
 

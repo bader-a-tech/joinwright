@@ -62,6 +62,17 @@ pub(crate) fn output_failed(error: &impl std::fmt::Display) -> CallToolResult {
     coded("OUTPUT_FAILED", error.to_string())
 }
 
+/// Work on the engine that panicked or never finished. It is a bug in Joinwright, not
+/// in the request.
+pub(crate) fn internal_error(detail: &str) -> CallToolResult {
+    coded(
+        "INTERNAL_ERROR",
+        format!(
+            "Joinwright failed inside while doing this ({detail}); call get_design to see the design as it is now"
+        ),
+    )
+}
+
 fn coded(code: &str, message: String) -> CallToolResult {
     error(json!({ "code": code, "message": message }), message)
 }

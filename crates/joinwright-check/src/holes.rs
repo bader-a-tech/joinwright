@@ -239,11 +239,85 @@ mod tests {
         assert!(meet(&low, &beside, behind));
     }
 
-    /// The sweep finds every pair that collides or meets: the same pairs a loop over
-    /// all pairs would, on a crowded mix of holes drilled along every axis.
-    #[test]
-    fn the_sweep_misses_no_pair_that_collides_or_meets() {
-        let behind = Length::mm(4);
+    /// The check as it was before the sweep: every hole against every groove, then
+    /// against every later hole. The sweep must give exactly these issues, in order.
+    fn brute_force(piece: &Piece, rules: &Rules) -> Vec<Issue> {
+        let mut out = Vec::new();
+        for part in &piece.parts {
+            let label = part.label.as_str();
+            let holes: Vec<&Hole> = part
+                .features
+                .iter()
+                .filter_map(|f| match f {
+                    Feature::Hole(hole) => Some(hole),
+                    Feature::Groove(_) => None,
+                })
+                .collect();
+            let grooves: Vec<&Groove> = part
+                .features
+                .iter()
+                .filter_map(|f| match f {
+                    Feature::Groove(groove) => Some(groove),
+                    Feature::Hole(_) => None,
+                })
+                .collect();
+            for (i, a) in holes.iter().enumerate() {
+                for groove in &grooves {
+                    if groove.connection != a.connection && a.envelope().overlaps(&groove.region) {
+                        out.push(Issue::error(
+                            Code::HolesCollide,
+                            piece,
+                            &[label],
+                            format!(
+                                "in part {label}, the {} runs into the groove of connection {}",
+                                describe(a),
+                                groove.connection.0
+                            ),
+                        ));
+                    }
+                }
+                for b in &holes[i + 1..] {
+                    if a.connection == b.connection {
+                        continue;
+                    }
+                    if a.envelope().overlaps(&b.envelope()) {
+                        out.push(Issue::error(
+                            Code::HolesCollide,
+                            piece,
+                            &[label],
+                            format!(
+                                "in part {label}, the {} runs into the {}",
+                                describe(a),
+                                describe(b)
+                            ),
+                        ));
+                    } else if meet(a, b, rules.min_material_behind_hole) {
+                        out.push(Issue::error(
+                            Code::HolesMeet,
+                            piece,
+                            &[label],
+                            format!(
+                                "in part {label}, the {} and the {} are drilled from opposite faces and leave less than {} mm between them",
+                                describe(a),
+                                describe(b),
+                                rules.min_material_behind_hole
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// A part crowded with holes spread furthest along `wide`, drilled along every
+    /// axis for a mix of connections, with a groove, and two pairs drilled toward each
+    /// other along `wide`: one leaving exactly `behind` between them, which is enough,
+    /// and one leaving a micrometer less, which is not.
+    fn crowded(wide: Axis, seed: i64, behind: Length) -> Piece {
+        use joinwright_core::material::MaterialId;
+        use joinwright_core::part::{Part, PartId, Role};
+        use joinwright_core::piece::PieceId;
         let directions = [
             Direction::PosX,
             Direction::NegX,
@@ -252,53 +326,84 @@ mod tests {
             Direction::PosZ,
             Direction::NegZ,
         ];
-        let mut holes = Vec::new();
-        let mut seed: i64 = 7;
+        let mut state = seed;
         let mut next = |range: i64| {
-            seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-            seed % range
+            state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+            state % range
         };
-        for _ in 0..400 {
-            let mut h = hole(next(200), directions[next(6) as usize], 4 + next(20));
-            h.entry = Vec3::mm(next(120), next(120), next(120));
+        let mut features = Vec::new();
+        for _ in 0..500 {
+            let mut h = hole(0, directions[next(6) as usize], 4 + next(20));
+            h.connection = ConnectionId(next(6) as u32);
+            h.entry = Vec3::mm(next(60), next(60), next(60)).with(wide, Length::mm(next(900)));
             h.diameter = Length::mm(2 + next(12));
-            holes.push(h);
+            features.push(Feature::Hole(h));
         }
-        // Pairs drilled toward each other along each axis that leave too little between.
-        for k in 0..30 {
-            let (axis, at) = ([Axis::X, Axis::Y, Axis::Z][k % 3], 300 + 40 * k as i64);
-            let toward = Direction::along(axis, true);
-            let mut a = hole(0, toward, 8);
-            a.entry = Vec3::mm(at, at, at).with(axis, Length::ZERO);
-            let mut b = hole(0, toward.opposite(), 8);
-            b.entry = Vec3::mm(at, at, at).with(axis, Length::mm(18));
-            holes.extend([a, b]);
+        features.push(Feature::Groove(Groove {
+            connection: ConnectionId(9),
+            region: Aabb::from_corners(Vec3::mm(0, 0, 0), Vec3::mm(60, 60, 60)).union(
+                &Aabb::from_corners(Vec3::ZERO, Vec3::mm(10, 10, 10).with(wide, Length::mm(900))),
+            ),
+        }));
+        let toward = Direction::along(wide, true);
+        for (start, gap) in [(1000, behind), (1100, behind - Length::from_um(1))] {
+            let mut low = hole(0, toward, 8);
+            low.connection = ConnectionId(7);
+            low.entry = Vec3::mm(30, 30, 30).with(wide, Length::mm(start));
+            let mut high = hole(0, toward.opposite(), 8);
+            high.connection = ConnectionId(8);
+            high.entry = low.end().moved(toward, gap + Length::mm(8));
+            features.extend([Feature::Hole(low), Feature::Hole(high)]);
         }
-        let envelopes: Vec<Aabb> = holes.iter().map(Hole::envelope).collect();
-        let found = near_pairs(&envelopes, behind);
-        let mut expected = Vec::new();
-        for i in 0..holes.len() {
-            for j in i + 1..holes.len() {
-                if envelopes[i].overlaps(&envelopes[j]) || meet(&holes[i], &holes[j], behind) {
-                    expected.push((i, j));
-                }
-            }
+        Piece {
+            id: PieceId(0),
+            name: "Crowded".to_string(),
+            parts: vec![Part {
+                id: PartId(0),
+                label: "A".to_string(),
+                role: Role::Side,
+                material: MaterialId::new("melamine-white-18"),
+                bounds: Aabb::from_corners(Vec3::ZERO, Vec3::mm(1200, 1200, 1200)),
+                thickness_axis: Axis::X,
+                grain_axis: None,
+                edge_banding: std::collections::BTreeMap::new(),
+                features,
+            }],
+            connections: Vec::new(),
         }
-        assert!(
-            expected.len() > 100,
-            "too few pairs to test: {}",
-            expected.len()
-        );
-        let meeting = expected
-            .iter()
-            .filter(|&&(i, j)| !envelopes[i].overlaps(&envelopes[j]))
-            .count();
-        assert!(meeting >= 30, "too few meeting pairs to test: {meeting}");
-        let missed: Vec<_> = expected.iter().filter(|p| !found.contains(p)).collect();
-        assert!(missed.is_empty(), "missed {missed:?}");
-        assert!(
-            found.windows(2).all(|w| w[0] < w[1]),
-            "pairs are in loop order"
-        );
+    }
+
+    /// The sweep gives exactly the issues the loop over every pair gave, in the same
+    /// order, whichever axis the holes spread along.
+    #[test]
+    fn the_sweep_gives_the_same_issues_as_comparing_every_pair() {
+        let rules = joinwright_core::catalog::Catalog::builtin().rules;
+        let behind = rules.min_material_behind_hole;
+        for (wide, seed) in [(Axis::X, 7), (Axis::Y, 11), (Axis::Z, 13)] {
+            let piece = crowded(wide, seed, behind);
+            let mut swept = Vec::new();
+            check(&piece, &rules, &mut swept);
+            let expected = brute_force(&piece, &rules);
+            assert_eq!(swept, expected, "{wide:?}");
+
+            let count = |code: Code| expected.iter().filter(|i| i.code == code).count();
+            assert!(
+                count(Code::HolesCollide) > 100,
+                "{wide:?}: too few collisions to test"
+            );
+            assert!(count(Code::HolesMeet) >= 1, "{wide:?}: no meeting pair");
+            // Exactly `behind` apart is enough; a micrometer less is not.
+            let at = |start: i64| {
+                let entry = Vec3::mm(30, 30, 30).with(wide, Length::mm(start));
+                format!("entering at ({}, {}, {})", entry.x, entry.y, entry.z)
+            };
+            let meets_from = |start: i64| {
+                expected
+                    .iter()
+                    .any(|i| i.code == Code::HolesMeet && i.message.contains(&at(start)))
+            };
+            assert!(!meets_from(1000), "{wide:?}");
+            assert!(meets_from(1100), "{wide:?}");
+        }
     }
 }

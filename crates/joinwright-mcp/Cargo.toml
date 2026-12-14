@@ -23,6 +23,7 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 rmcp = { workspace = true, features = ["client"] }
+tokio = { workspace = true, features = ["io-util"] }
 
 [lints]
 workspace = true
