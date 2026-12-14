@@ -3,9 +3,10 @@ mod common;
 use common::{bookcase, codes, compiled};
 use joinwright_check::{Code, Severity, validate};
 use joinwright_core::catalog::Catalog;
-use joinwright_core::geometry::{Axis, Direction};
+use joinwright_core::geometry::{Axis, Direction, Vec3};
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::part::PartId;
+use joinwright_core::units::Length;
 
 #[test]
 fn the_reference_bookcase_has_no_issues() {
@@ -33,21 +34,39 @@ fn issues_name_the_piece_and_parts() {
 fn reports_bad_sizes_ids_and_references() {
     let catalog = Catalog::builtin();
 
+    // A side with no thickness is also the wrong thickness for its board.
     let mut piece = compiled(bookcase());
     piece.parts[0].bounds.max.x = piece.parts[0].bounds.min.x;
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::PartSize));
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![Code::PartSize, Code::ThicknessMismatch]
+    );
 
+    // The right side loses its own id, so its connections point at nothing.
     let mut piece = compiled(bookcase());
     piece.parts[1].id = PartId(0);
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::DuplicateId));
+    let report = validate(&[piece], &catalog);
+    assert_eq!(codes(&report), vec![Code::DuplicateId, Code::MissingPart]);
+    let duplicate = report
+        .issues
+        .iter()
+        .find(|issue| issue.code == Code::DuplicateId)
+        .unwrap();
+    assert_eq!(duplicate.parts, vec!["A".to_string(), "B".to_string()]);
 
     let mut piece = compiled(bookcase());
     piece.connections[0].guest = PartId(99);
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::MissingPart));
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![Code::MissingPart]
+    );
 
     let mut piece = compiled(bookcase());
     piece.connections[0].guest = piece.connections[0].host;
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::SelfConnection));
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![Code::SelfConnection]
+    );
 }
 
 #[test]
@@ -58,23 +77,112 @@ fn reports_banding_thickness_and_grain_problems() {
     piece.parts[0]
         .edge_banding
         .insert(Direction::PosX, EdgeBandId::new("pvc-2"));
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::BandOnFace));
+    assert_eq!(codes(&validate(&[piece], &catalog)), vec![Code::BandOnFace]);
 
     let mut piece = compiled(bookcase());
     piece.parts[0].material = MaterialId::new("hdf-3");
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::ThicknessMismatch));
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![Code::ThicknessMismatch]
+    );
 
     let mut piece = compiled(bookcase());
     piece.parts[0].material = MaterialId::new("oak-40");
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::UnknownMaterial));
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![Code::UnknownMaterial]
+    );
 
+    // Turning the side's thickness to its depth also puts its front banding on a
+    // face and makes it as thick as it is deep.
     let mut piece = compiled(bookcase());
     piece.parts[0].thickness_axis = Axis::Y;
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::ThicknessAxis));
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![
+            Code::BandOnFace,
+            Code::ThicknessMismatch,
+            Code::ThicknessAxis
+        ]
+    );
 
     let mut piece = compiled(bookcase());
     piece.parts[0].grain_axis = Some(Axis::X);
-    assert!(codes(&validate(&[piece], &catalog)).contains(&Code::GrainAxis));
+    assert_eq!(codes(&validate(&[piece], &catalog)), vec![Code::GrainAxis]);
+}
+
+/// A corner `um` micrometers from the origin on every axis.
+fn corner(um: i64) -> Vec3 {
+    let l = Length::from_um(um);
+    Vec3::new(l, l, l)
+}
+
+#[test]
+fn hostile_coordinates_are_reported_without_panicking() {
+    let catalog = Catalog::builtin();
+
+    // Corners at both ends of the range: the part is far out and immeasurably thick.
+    let mut piece = compiled(bookcase());
+    piece.parts[0].bounds.min = corner(i64::MIN / 2);
+    piece.parts[0].bounds.max = corner(i64::MAX / 2);
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![Code::PartSize, Code::ThicknessMismatch]
+    );
+
+    // A part of the right size moved far from the origin.
+    let mut piece = compiled(bookcase());
+    let far = corner(i64::MAX / 2);
+    piece.parts[0].bounds.min = piece.parts[0].bounds.min + far;
+    piece.parts[0].bounds.max = piece.parts[0].bounds.max + far;
+    assert_eq!(codes(&validate(&[piece], &catalog)), vec![Code::PartSize]);
+}
+
+#[test]
+fn an_out_of_range_part_still_gets_every_other_check() {
+    let mut piece = compiled(bookcase());
+    let part = &mut piece.parts[0];
+    part.bounds.min = corner(i64::MIN / 2);
+    part.bounds.max = corner(i64::MAX / 2);
+    part.edge_banding
+        .insert(Direction::PosX, EdgeBandId::new("pvc-2"));
+    part.material = MaterialId::new("oak-40");
+    part.grain_axis = Some(Axis::X);
+    assert_eq!(
+        codes(&validate(&[piece], &Catalog::builtin())),
+        vec![
+            Code::PartSize,
+            Code::BandOnFace,
+            Code::UnknownMaterial,
+            Code::GrainAxis
+        ]
+    );
+}
+
+#[test]
+fn a_part_longer_than_ten_meters_is_reported() {
+    let mut piece = compiled(bookcase());
+    piece.parts[0].bounds.max.z = piece.parts[0].bounds.min.z + Length::mm(10_001);
+    let report = validate(&[piece], &Catalog::builtin());
+    assert_eq!(codes(&report), vec![Code::PartSize]);
+    assert!(report.issues[0].message.contains("is longer than 10000 mm"));
+}
+
+#[test]
+fn inverted_bounds_are_reported() {
+    let mut piece = compiled(bookcase());
+    piece.parts[0].bounds.max.x = piece.parts[0].bounds.min.x - Length::mm(18);
+    let report = validate(&[piece], &Catalog::builtin());
+    assert_eq!(
+        codes(&report),
+        vec![Code::PartSize, Code::ThicknessMismatch]
+    );
+    let size = report
+        .issues
+        .iter()
+        .find(|issue| issue.code == Code::PartSize)
+        .unwrap();
+    assert!(size.message.contains("is empty or inverted"));
 }
 
 #[test]

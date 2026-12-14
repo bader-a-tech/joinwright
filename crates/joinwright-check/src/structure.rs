@@ -5,27 +5,42 @@
 use crate::report::{Code, Issue};
 use joinwright_core::catalog::Catalog;
 use joinwright_core::geometry::Axis;
+use joinwright_core::part::{Part, PartId};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// No coordinate may lie further than 100 m from the origin, so sizes never overflow.
 const MAX_COORDINATE: Length = Length::mm(100_000);
 /// No part may be longer than 10 m on any axis.
 const MAX_EXTENT: Length = Length::mm(10_000);
 
+/// The part's size along `axis`, or `None` when the corners are so far apart that the
+/// size does not fit in a length. Out of range parts are still checked, so nothing
+/// here may overflow.
+fn span(part: &Part, axis: Axis) -> Option<Length> {
+    part.bounds
+        .max
+        .get(axis)
+        .um()
+        .checked_sub(part.bounds.min.get(axis).um())
+        .map(Length::from_um)
+}
+
 pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
-    let mut ids = BTreeSet::new();
+    let mut ids: BTreeMap<PartId, &str> = BTreeMap::new();
     let mut labels = BTreeSet::new();
     for part in &piece.parts {
         let label = part.label.as_str();
-        if !ids.insert(part.id) {
+        if let Some(&first) = ids.get(&part.id) {
             out.push(Issue::error(
                 Code::DuplicateId,
                 piece,
-                &[label],
+                &[first, label],
                 format!("part id {} is used twice", part.id.0),
             ));
+        } else {
+            ids.insert(part.id, label);
         }
         if !labels.insert(label) {
             out.push(Issue::error(
@@ -46,19 +61,28 @@ pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
                 Code::PartSize,
                 piece,
                 &[label],
-                format!("part {label} lies more than 100 m from the origin"),
+                format!("part {label} lies more than {MAX_COORDINATE} mm from the origin"),
             ));
-            continue;
-        }
-        for axis in Axis::ALL {
-            let extent = part.bounds.extent(axis);
-            if extent <= Length::ZERO || extent > MAX_EXTENT {
-                out.push(Issue::error(
-                    Code::PartSize,
-                    piece,
-                    &[label],
-                    format!("part {label} is {extent} mm along {axis:?}; it must be above 0 and at most 10000 mm"),
-                ));
+        } else {
+            for axis in Axis::ALL {
+                let extent = part.bounds.extent(axis);
+                if extent <= Length::ZERO {
+                    out.push(Issue::error(
+                        Code::PartSize,
+                        piece,
+                        &[label],
+                        format!("part {label} is empty or inverted along {axis:?} ({extent} mm)"),
+                    ));
+                } else if extent > MAX_EXTENT {
+                    out.push(Issue::error(
+                        Code::PartSize,
+                        piece,
+                        &[label],
+                        format!(
+                            "part {label} is longer than {MAX_EXTENT} mm along {axis:?} ({extent} mm)"
+                        ),
+                    ));
+                }
             }
         }
         for &direction in part.edge_banding.keys() {
@@ -78,21 +102,33 @@ pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
                 &[label],
                 format!("part {label} uses unknown material {:?}", part.material.0),
             )),
-            Some(material) if part.thickness() != material.thickness => out.push(Issue::error(
-                Code::ThicknessMismatch,
-                piece,
-                &[label],
-                format!(
-                    "part {label} is {} mm thick, but {:?} is {} mm",
-                    part.thickness(),
-                    material.id.0,
-                    material.thickness
-                ),
-            )),
-            Some(_) => {}
+            Some(material) => match span(part, part.thickness_axis) {
+                Some(thickness) if thickness == material.thickness => {}
+                Some(thickness) => out.push(Issue::error(
+                    Code::ThicknessMismatch,
+                    piece,
+                    &[label],
+                    format!(
+                        "part {label} is {thickness} mm thick, but {:?} is {} mm",
+                        material.id.0, material.thickness
+                    ),
+                )),
+                None => out.push(Issue::error(
+                    Code::ThicknessMismatch,
+                    piece,
+                    &[label],
+                    format!(
+                        "part {label} is too thick to measure, but {:?} is {} mm",
+                        material.id.0, material.thickness
+                    ),
+                )),
+            },
         }
         let [a, b] = part.face_axes();
-        if part.thickness() > part.bounds.extent(a) || part.thickness() > part.bounds.extent(b) {
+        if sane
+            && (part.thickness() > part.bounds.extent(a)
+                || part.thickness() > part.bounds.extent(b))
+        {
             out.push(Issue::error(
                 Code::ThicknessAxis,
                 piece,
