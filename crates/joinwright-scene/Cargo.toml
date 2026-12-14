@@ -10,8 +10,6 @@ authors.workspace = true
 
 [dependencies]
 joinwright-core.workspace = true
-
-[dev-dependencies]
 joinwright-engine.workspace = true
 
 [lints]
