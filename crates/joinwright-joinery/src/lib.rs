@@ -11,11 +11,15 @@ pub use stations::{TooShort, dowels, stations};
 
 pub use connectors::{JointContext, back_screws, cam_dowel, confirmat};
 
-use joinwright_core::connection::ConnectionId;
+use joinwright_core::catalog::{Catalog, Rules};
+use joinwright_core::connection::{Connection, ConnectionId, Joint};
 use joinwright_core::feature::{Feature, Hole, HoleKind};
-use joinwright_core::geometry::{Direction, Vec3};
-use joinwright_core::part::PartId;
+use joinwright_core::geometry::{Aabb, Direction, Vec3};
+use joinwright_core::hardware::{HardwareId, HardwareKind};
+use joinwright_core::part::{Part, PartId};
+use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
+use thiserror::Error;
 
 /// A feature and the part it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,4 +75,238 @@ pub(crate) fn drill(
             through: bore.through,
         }),
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum JoineryError {
+    #[error("connection {} refers to a part that does not exist", .connection.0)]
+    MissingPart { connection: ConnectionId },
+    #[error("connection {}: unknown hardware {id:?}", .connection.0)]
+    UnknownHardware {
+        connection: ConnectionId,
+        id: String,
+    },
+    #[error("connection {}: hardware {id:?} is not a {expected}", .connection.0)]
+    WrongHardwareKind {
+        connection: ConnectionId,
+        id: String,
+        expected: &'static str,
+    },
+    #[error("connection {}: parts {host} and {guest} do not meet as the joint needs ({problem:?})", .connection.0)]
+    BadFrame {
+        connection: ConnectionId,
+        host: String,
+        guest: String,
+        problem: FrameError,
+    },
+    #[error("connection {}: the joint is {length} mm long, but needs at least {min} mm", .connection.0)]
+    JointTooShort {
+        connection: ConnectionId,
+        length: Length,
+        min: Length,
+    },
+    #[error("connection {}: back {back} does not reach into part {host}", .connection.0)]
+    NoGroove {
+        connection: ConnectionId,
+        host: String,
+        back: String,
+    },
+    #[error("connection {}: a {depth} mm feature in part {label} leaves less than {min_behind} mm of its {available} mm", .connection.0)]
+    TooDeep {
+        connection: ConnectionId,
+        label: String,
+        depth: Length,
+        available: Length,
+        min_behind: Length,
+    },
+    #[error("connection {}: the screw is too short to reach through part {label}", .connection.0)]
+    ScrewTooShort {
+        connection: ConnectionId,
+        label: String,
+    },
+}
+
+/// Regenerates every part's holes and grooves from the piece's connections. Existing
+/// features are replaced, so compiling twice gives the same piece.
+pub fn compile(piece: &Piece, catalog: &Catalog) -> Result<Piece, JoineryError> {
+    let center = piece.bounds().map(|b| center_of(&b)).unwrap_or(Vec3::ZERO);
+    let mut placed = Vec::new();
+    for connection in &piece.connections {
+        placed.extend(place(piece, connection, catalog, center)?);
+    }
+    let mut compiled = piece.clone();
+    for part in &mut compiled.parts {
+        part.features.clear();
+    }
+    for p in placed {
+        let part = compiled
+            .parts
+            .iter_mut()
+            .find(|part| part.id == p.part)
+            .expect("features are placed on parts of the piece");
+        part.features.push(p.feature);
+    }
+    Ok(compiled)
+}
+
+fn center_of(bounds: &Aabb) -> Vec3 {
+    let size = bounds.size();
+    bounds.min + Vec3::new(size.x / 2, size.y / 2, size.z / 2)
+}
+
+fn place(
+    piece: &Piece,
+    connection: &Connection,
+    catalog: &Catalog,
+    center: Vec3,
+) -> Result<Vec<Placed>, JoineryError> {
+    let id = connection.id;
+    let missing = || JoineryError::MissingPart { connection: id };
+    let host = piece.part(connection.host).ok_or_else(missing)?;
+    let guest = piece.part(connection.guest).ok_or_else(missing)?;
+    let rules = &catalog.rules;
+    let bad_frame = |problem| JoineryError::BadFrame {
+        connection: id,
+        host: host.label.clone(),
+        guest: guest.label.clone(),
+        problem,
+    };
+    let too_short = |short: TooShort| JoineryError::JointTooShort {
+        connection: id,
+        length: short.length,
+        min: short.min,
+    };
+    let screw_too_short = || JoineryError::ScrewTooShort {
+        connection: id,
+        label: host.label.clone(),
+    };
+
+    let placed = match &connection.joint {
+        Joint::CamDowel { cam, dowel } => {
+            let HardwareKind::CamLock(cam_spec) = hardware(catalog, id, cam)? else {
+                return Err(wrong_kind(id, cam, "cam_lock"));
+            };
+            let HardwareKind::Dowel(dowel_spec) = hardware(catalog, id, dowel)? else {
+                return Err(wrong_kind(id, dowel, "dowel"));
+            };
+            let frame = edge_to_face(host, guest).map_err(bad_frame)?;
+            let at = stations(frame.span.0, frame.span.1, rules).map_err(too_short)?;
+            cam_dowel(
+                &joint(id, host, guest, frame, rules, center),
+                cam_spec,
+                dowel_spec,
+                &at,
+            )
+        }
+        Joint::Confirmat { screw } => {
+            let HardwareKind::Confirmat(spec) = hardware(catalog, id, screw)? else {
+                return Err(wrong_kind(id, screw, "confirmat"));
+            };
+            if spec.screw_length <= host.thickness() {
+                return Err(screw_too_short());
+            }
+            let frame = edge_to_face(host, guest).map_err(bad_frame)?;
+            let at = stations(frame.span.0, frame.span.1, rules).map_err(too_short)?;
+            confirmat(&joint(id, host, guest, frame, rules, center), spec, &at)
+        }
+        Joint::BackScrews { screw } => {
+            let HardwareKind::Screw(spec) = hardware(catalog, id, screw)? else {
+                return Err(wrong_kind(id, screw, "screw"));
+            };
+            if spec.length <= host.thickness() {
+                return Err(screw_too_short());
+            }
+            let frame = edge_to_face(host, guest).map_err(bad_frame)?;
+            let at = stations(frame.span.0, frame.span.1, rules).map_err(too_short)?;
+            back_screws(&joint(id, host, guest, frame, rules, center), spec, &at)
+        }
+        Joint::ShelfPins { pin } => {
+            let HardwareKind::ShelfPin(spec) = hardware(catalog, id, pin)? else {
+                return Err(wrong_kind(id, pin, "shelf_pin"));
+            };
+            let frame = facing(host, guest).map_err(bad_frame)?;
+            shelf_pins(&joint(id, host, guest, frame, rules, center), spec).map_err(too_short)?
+        }
+        Joint::BackGroove => {
+            let groove = back_groove(id, host, guest, rules, center).ok_or_else(|| {
+                JoineryError::NoGroove {
+                    connection: id,
+                    host: host.label.clone(),
+                    back: guest.label.clone(),
+                }
+            })?;
+            vec![groove]
+        }
+    };
+    for p in &placed {
+        check_depth(id, piece, p, rules)?;
+    }
+    Ok(placed)
+}
+
+fn joint<'a>(
+    connection: ConnectionId,
+    host: &'a Part,
+    guest: &'a Part,
+    frame: JointFrame,
+    rules: &'a Rules,
+    piece_center: Vec3,
+) -> JointContext<'a> {
+    JointContext {
+        connection,
+        host,
+        guest,
+        frame,
+        rules,
+        piece_center,
+    }
+}
+
+fn hardware<'a>(
+    catalog: &'a Catalog,
+    connection: ConnectionId,
+    id: &HardwareId,
+) -> Result<&'a HardwareKind, JoineryError> {
+    catalog
+        .hardware(id)
+        .map(|h| &h.kind)
+        .ok_or_else(|| JoineryError::UnknownHardware {
+            connection,
+            id: id.0.clone(),
+        })
+}
+
+fn wrong_kind(connection: ConnectionId, id: &HardwareId, expected: &'static str) -> JoineryError {
+    JoineryError::WrongHardwareKind {
+        connection,
+        id: id.0.clone(),
+        expected,
+    }
+}
+
+/// Rejects a blind hole or groove that leaves less than `min_material_behind_hole`.
+fn check_depth(
+    connection: ConnectionId,
+    piece: &Piece,
+    placed: &Placed,
+    rules: &Rules,
+) -> Result<(), JoineryError> {
+    let part = piece
+        .part(placed.part)
+        .expect("features are placed on parts of the piece");
+    let (depth, available) = match &placed.feature {
+        Feature::Hole(hole) if hole.through => return Ok(()),
+        Feature::Hole(hole) => (hole.depth, part.bounds.extent(hole.direction.axis())),
+        Feature::Groove(groove) => (groove.region.extent(part.thickness_axis), part.thickness()),
+    };
+    if depth + rules.min_material_behind_hole > available {
+        return Err(JoineryError::TooDeep {
+            connection,
+            label: part.label.clone(),
+            depth,
+            available,
+            min_behind: rules.min_material_behind_hole,
+        });
+    }
+    Ok(())
 }
