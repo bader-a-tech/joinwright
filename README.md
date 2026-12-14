@@ -13,7 +13,9 @@ Phase 1 is under way. Its first building block, plan 1A, is done:
 - A project file that stores only decisions and regenerates every part on load.
 - A cut list with edge banding deduction and CSV export.
 
-Next come joinery and validators, the geometry kernel, the MCP server, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
+Plan 1B1 is done too: every connection compiles into exact holes and grooves on the 32 mm grid (cam and dowel, confirmat, back screws, back grooves, shelf pins), the template rejects boards and screws that don't suit their fittings, and a hardware list is counted from the drilled holes.
+
+Next come validators and the command engine, the geometry kernel, the MCP server, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
 
 ## Building
 

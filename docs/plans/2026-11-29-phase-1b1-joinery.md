@@ -74,7 +74,7 @@ crates/joinwright-output/
 - Modify: `crates/joinwright-core/src/piece.rs`
 - Modify: `crates/joinwright-core/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `crates/joinwright-core/src/lib.rs`, in alphabetical order:
 
@@ -157,12 +157,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-core -- feature moved intersection`
 Expected: compile errors, for example `cannot find type Hole in this scope` and `no method named moved`.
 
-- [ ] **Step 3: Add the geometry helpers**
+- [x] **Step 3: Add the geometry helpers**
 
 In `crates/joinwright-core/src/geometry.rs`, add to `impl Vec3`:
 
@@ -198,7 +198,7 @@ and add to `impl Aabb`:
     }
 ```
 
-- [ ] **Step 4: Write the feature types**
+- [x] **Step 4: Write the feature types**
 
 Add above the test module in `crates/joinwright-core/src/feature.rs`:
 
@@ -294,7 +294,7 @@ impl Feature {
 }
 ```
 
-- [ ] **Step 5: Give parts their features**
+- [x] **Step 5: Give parts their features**
 
 In `crates/joinwright-core/src/part.rs`, add `use crate::feature::Feature;` and this field at the end of `Part`:
 
@@ -307,7 +307,7 @@ In `crates/joinwright-core/src/part.rs`, add `use crate::feature::Feature;` and 
 
 Then add `features: Vec::new(),` to every `Part { ... }` literal in the workspace. Find them with a search for `Part {` under `crates/`. At the time of writing they are in `Builder::panel` in `crates/joinwright-core/src/template/carcass.rs` and in the `part(...)` test helper in `crates/joinwright-core/src/piece.rs`.
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cargo test --workspace`
 Expected: PASS. The 6 new tests pass and every earlier test still passes, including the reference cut list.
@@ -315,7 +315,7 @@ Expected: PASS. The 6 new tests pass and every earlier test still passes, includ
 Run: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: both clean (run `cargo fmt --all` first if the check lists files).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/joinwright-core/
@@ -336,7 +336,7 @@ A joint frame describes where two parts meet: which host face, which way is into
 - Create: `crates/joinwright-joinery/tests/common/mod.rs`
 - Test: `crates/joinwright-joinery/tests/frame.rs`
 
-- [ ] **Step 1: Add the crate to the workspace**
+- [x] **Step 1: Add the crate to the workspace**
 
 In the root `Cargo.toml`, add `"crates/joinwright-joinery"` to `members` (keep the list alphabetical) and add this line under `[workspace.dependencies]`:
 
@@ -378,7 +378,7 @@ mod frame;
 pub use frame::{FrameError, JointFrame, edge_to_face, facing};
 ```
 
-- [ ] **Step 2: Write the shared test helpers**
+- [x] **Step 2: Write the shared test helpers**
 
 `crates/joinwright-joinery/tests/common/mod.rs`:
 
@@ -439,7 +439,7 @@ pub fn at(x: i64, y: i64, z: i64) -> Vec3 {
 }
 ```
 
-- [ ] **Step 3: Write the failing tests**
+- [x] **Step 3: Write the failing tests**
 
 `crates/joinwright-joinery/tests/frame.rs`:
 
@@ -551,12 +551,12 @@ fn rejects_an_edge_that_runs_off_the_face() {
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they fail**
+- [x] **Step 4: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-joinery --test frame`
 Expected: compile error, `file not found for module frame`.
 
-- [ ] **Step 5: Write the frames**
+- [x] **Step 5: Write the frames**
 
 `crates/joinwright-joinery/src/frame.rs`:
 
@@ -648,7 +648,7 @@ pub fn facing(host: &Part, guest: &Part) -> Result<JointFrame, FrameError> {
 }
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-joinery --test frame`
 Expected: PASS, 8 tests.
@@ -656,7 +656,7 @@ Expected: PASS, 8 tests.
 Run: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: both clean. Cargo may warn that `thiserror` is unused in the new crate until Task 6; that warning is expected.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add Cargo.toml Cargo.lock crates/joinwright-joinery/
@@ -673,7 +673,7 @@ Stations are where connectors go along a joint. The first sits one setback (37 m
 - Create: `crates/joinwright-joinery/src/stations.rs`
 - Modify: `crates/joinwright-joinery/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/joinwright-joinery/src/lib.rs`, add `mod stations;` after `mod frame;` and add:
 
@@ -752,12 +752,12 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-joinery --lib`
 Expected: compile error, `cannot find function stations in this scope`.
 
-- [ ] **Step 3: Write the stations**
+- [x] **Step 3: Write the stations**
 
 Add above the test module in `crates/joinwright-joinery/src/stations.rs`:
 
@@ -820,7 +820,7 @@ pub fn dowels(stations: &[Length], pitch: Length) -> Vec<Length> {
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-joinery --lib`
 Expected: PASS, 6 tests.
@@ -828,7 +828,7 @@ Expected: PASS, 6 tests.
 Run: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: both clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-joinery/src/
@@ -845,7 +845,7 @@ git commit -m "Place connector stations and dowels on the 32 mm grid"
 - Modify: `crates/joinwright-joinery/tests/common/mod.rs`
 - Test: `crates/joinwright-joinery/tests/connectors.rs`
 
-- [ ] **Step 1: Add the shared drilling helpers**
+- [x] **Step 1: Add the shared drilling helpers**
 
 In `crates/joinwright-joinery/src/lib.rs`, add `mod connectors;` (keep the `mod` lines alphabetical) and add below the existing `pub use` lines:
 
@@ -899,7 +899,7 @@ pub(crate) fn drill(connection: ConnectionId, part: PartId, entry: Vec3, directi
 }
 ```
 
-- [ ] **Step 2: Extend the shared test helpers**
+- [x] **Step 2: Extend the shared test helpers**
 
 Add to `crates/joinwright-joinery/tests/common/mod.rs` (merge the imports with the existing ones):
 
@@ -965,7 +965,7 @@ pub fn entries(holes: &[Hole]) -> Vec<Vec3> {
 }
 ```
 
-- [ ] **Step 3: Write the failing tests**
+- [x] **Step 3: Write the failing tests**
 
 `crates/joinwright-joinery/tests/connectors.rs`:
 
@@ -1098,12 +1098,12 @@ fn back_screws_hold_an_applied_back_to_the_frame() {
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they fail**
+- [x] **Step 4: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-joinery --test connectors`
 Expected: compile error, `file not found for module connectors`.
 
-- [ ] **Step 5: Write the connectors**
+- [x] **Step 5: Write the connectors**
 
 `crates/joinwright-joinery/src/connectors.rs`:
 
@@ -1231,7 +1231,7 @@ fn screw_joint(ctx: &JointContext, stations: &[Length], clearance: Bore, pilot: 
 }
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-joinery`
 Expected: PASS: 4 connector tests, plus the frame and station tests.
@@ -1239,7 +1239,7 @@ Expected: PASS: 4 connector tests, plus the frame and station tests.
 Run: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: both clean after `cargo fmt --all`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/joinwright-joinery/
@@ -1255,7 +1255,7 @@ git commit -m "Drill cam and dowel, confirmat and back screw joints"
 - Modify: `crates/joinwright-joinery/src/lib.rs`
 - Test: `crates/joinwright-joinery/tests/panels.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/joinwright-joinery/src/lib.rs`, add `mod panels;` (alphabetical) and:
 
@@ -1365,12 +1365,12 @@ fn shallow_shelves_get_one_column_and_too_shallow_ones_fail() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-joinery --test panels`
 Expected: compile error, `file not found for module panels`.
 
-- [ ] **Step 3: Write the panel joints**
+- [x] **Step 3: Write the panel joints**
 
 `crates/joinwright-joinery/src/panels.rs`:
 
@@ -1451,7 +1451,7 @@ pub fn shelf_pins(ctx: &JointContext, pin: &ShelfPinSpec) -> Result<Vec<Placed>,
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-joinery`
 Expected: PASS: 5 panel tests, plus the earlier joinery tests.
@@ -1459,7 +1459,7 @@ Expected: PASS: 5 panel tests, plus the earlier joinery tests.
 Run: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: both clean after `cargo fmt --all`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-joinery/
@@ -1477,7 +1477,7 @@ git commit -m "Cut back grooves and drill shelf pin holes"
 - Test: `crates/joinwright-joinery/tests/compile.rs`
 - Test: `crates/joinwright-joinery/tests/compile_props.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `crates/joinwright-joinery/tests/compile.rs`:
 
@@ -1772,12 +1772,12 @@ proptest! {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-joinery --test compile --test compile_props`
 Expected: compile errors, for example `cannot find function compile in crate joinwright_joinery`.
 
-- [ ] **Step 3: Write `compile`**
+- [x] **Step 3: Write `compile`**
 
 Add to `crates/joinwright-joinery/src/lib.rs` (merge the imports with the existing ones):
 
@@ -1952,7 +1952,7 @@ fn check_depth(connection: ConnectionId, piece: &Piece, placed: &Placed, rules: 
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-joinery`
 Expected: PASS: 7 compile tests and the property test, plus every earlier joinery test. If a property case fails, proptest prints the smallest input. Fix the joinery, not the test, unless you can show the test's assumption is wrong.
@@ -1960,7 +1960,7 @@ Expected: PASS: 7 compile tests and the property test, plus every earlier joiner
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: all pass and clean (run `cargo fmt --all` first if needed).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-joinery/
@@ -1980,7 +1980,7 @@ The hardware list counts fittings from a compiled piece's holes: one cam per hou
 - Modify: `crates/joinwright-output/Cargo.toml`
 - Test: `crates/joinwright-output/tests/hardware.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/joinwright-output/Cargo.toml`, add `joinwright-joinery.workspace = true` under `[dev-dependencies]`. In `crates/joinwright-output/src/lib.rs`, add `pub mod hardware;` after `pub mod cutlist;`.
 
@@ -2081,16 +2081,16 @@ fn reports_a_hole_for_a_missing_connection() {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-output --test hardware`
 Expected: compile error, `file not found for module hardware`.
 
-- [ ] **Step 3: Share the CSV quoting**
+- [x] **Step 3: Share the CSV quoting**
 
 In `crates/joinwright-output/src/cutlist.rs`, change `fn csv_field` to `pub(crate) fn csv_field`.
 
-- [ ] **Step 4: Write the hardware list**
+- [x] **Step 4: Write the hardware list**
 
 `crates/joinwright-output/src/hardware.rs`:
 
@@ -2179,7 +2179,7 @@ pub fn to_csv(rows: &[HardwareRow]) -> String {
 }
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-output`
 Expected: PASS: 5 hardware tests, plus the cut list tests.
@@ -2187,7 +2187,7 @@ Expected: PASS: 5 hardware tests, plus the cut list tests.
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`
 Expected: all pass and clean.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/joinwright-output/ Cargo.lock

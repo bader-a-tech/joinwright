@@ -13,7 +13,7 @@ Phase 1 is too big for one implementation plan, so I split it into eight plans. 
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
 | 1G | Desktop app with live MCP on localhost, CI, AI evaluation | The phase 1 finish line in the design doc |
 
-Progress: plan 1A is done. Review fixes went beyond its original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, CSV hardening), so the code is the source of truth where the two differ.
+Progress: plans 1A and 1B1 are done. Review fixes went beyond its original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, CSV hardening), so the code is the source of truth where the two differ.
 
 Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is the riskiest dependency.
 
@@ -23,7 +23,11 @@ Plan 1C can start any time after 1A. I'll run its spike early, because cadrum is
 - Plan 1B2: `Aabb` normalizes swapped corners on load, but values near the `i64` limit still panic in `extent` and `size`, so input validation should enforce a sane size range.
 - Plan 1B2: a loaded `Piece` is not checked yet. The validators must reject duplicate part ids or labels, connections that point at missing parts, banding on a face (`Part::is_edge`), a `thickness_axis` that is not the part's smallest extent, and a `grain_axis` equal to the `thickness_axis`.
 - Plan 1B2: the template does not reject overlapping shelves (two fixed shelves 5 mm apart, two adjustable requests that snap to the same pin row, an adjustable shelf over a fixed one). The validators must catch them, ideally with a clear message when two requests snap to the same row. Shelves touching the bottom or top only touch, so a volume check won't flag them; consider a warning.
-- Plan 1B2: board thickness against the connector's `min_board_thickness` is not checked by the template.
+- Later: the catalog needs a few more fitting details. The cam housing depth should follow board thickness (roughly half the thickness plus 4.5 mm for 15 mm cams; check the maker's table). The back screw clearance hole should be about 0.5 mm larger than the thread. Confirmat screws need a head countersink. Screws need a minimum bite into the frame, not just any length over the back's thickness.
+- Plan 1B2: the hardware list counts holes, so it silently undercounts a piece whose features are stale (for example joints changed without recompiling). The command engine must only ever hand freshly compiled pieces to the outputs, or the hardware list should reject a hole kind that doesn't belong to its joint.
+- Plan 1B2: for blind holes, `compile` reports `LeavesPart` before `TooDeep`, which hides the hole kind and numbers. Report depth first for blind holes, or add the kind to `LeavesPart`. Also pin the board-fit checks with tests at 16, 19 and 20 mm and for the depth-behind reasons.
+- Later: with a custom catalog the template can still accept a carcass that `compile` rejects (for example a very long back screw in a shallow frame). It fails safe with `TooDeep`, but the template should check it too. `Part::features` serializes, so add `skip_serializing` or reword its comment once manual parts are stored.
+- Plan 1B2: when parts don't meet and a screw is also too short, `compile` reports the short screw. It should report the parts that don't meet first.
 - Plan 1B2: joinery keeps blind holes and grooves from going too deep, but the validators must also check `min_hole_edge_distance` for every hole, holes drilled toward each other from opposite faces, and holes that collide, such as a shelf pin row landing on a fixed shelf's connectors. Shelf pins are drilled only at the row each shelf rests on; full columns of adjustment holes are a later option.
 - Plan 1B2 or 1D: labels follow part order, so switching the back style or adding a fixed shelf renames later parts. Decide how labels stay attached to the same board across edits before messages such as "shelf D moved up 64 mm" depend on them.
 - Later: decide the rear and top clearance for adjustable shelves (today a shelf touches an applied back), whether the pin grid should line up with the construction holes for line boring, and whether `shelf_pin` should be checked when there are no adjustable shelves.

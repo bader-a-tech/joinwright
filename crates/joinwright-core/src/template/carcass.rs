@@ -462,7 +462,7 @@ fn check_board_fits(p: &CarcassParams, t: Length, catalog: &Catalog) -> Result<(
                 if spec.screw_length <= t {
                     return Err(reject(
                         screw,
-                        "the screw would go right through the side".to_string(),
+                        "the screw is too short to reach through the board".to_string(),
                     ));
                 }
             }

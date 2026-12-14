@@ -51,20 +51,20 @@ pub enum TemplateError {
     #[error("two adjustable shelves snap to the same pin row at {row} mm")]
     AdjustableShelvesShareRow { row: Length },
     #[error(
-        "a {thickness} mm board is too thin for a {groove} mm back groove; it needs at least {required} mm"
+        "a board {thickness} mm thick is too thin for a {groove} mm back groove; it needs at least {required} mm"
     )]
     TooThinForGroove {
         thickness: Length,
         groove: Length,
         required: Length,
     },
-    #[error("a {thickness} mm board is too thin or thick for {hardware:?}: {reason}")]
+    #[error("a board {thickness} mm thick does not suit {hardware:?}: {reason}")]
     BoardDoesNotFit {
         hardware: String,
         thickness: Length,
         reason: String,
     },
-    #[error("screw {screw:?} is {length} mm long, too short to fix a {thickness} mm back")]
+    #[error("screw {screw:?} is {length} mm long, too short to fix a back {thickness} mm thick")]
     ScrewTooShortForBack {
         screw: String,
         length: Length,
