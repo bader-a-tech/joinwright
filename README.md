@@ -17,7 +17,9 @@ Plan 1B1 is done too: every connection compiles into exact holes and grooves on 
 
 Plan 1B2 adds the validators and the command engine. Every design is checked for parts that overlap, holes that run into each other or into a groove, panels larger than their sheet and parts that aren't joined, and each problem has a stable code. Every change goes through one engine that rebuilds, compiles and checks the whole project, keeps it with undo and redo, or rejects it with every problem listed and the design left untouched. The carcass template also refuses shelves set so close that their panels or fittings clash.
 
-Next comes the MCP server, so any AI client can design with Joinwright, then drawings, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
+Plan 1D adds the MCP server, so any AI client can now design with Joinwright: read the catalog, add and change carcasses, see every refused change explained with a code, undo and redo, and get the cut list, the hardware list and the project file. See [Use it with an AI](#use-it-with-an-ai) below.
+
+Next come drawings, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
 
 ## Building
 
@@ -26,6 +28,51 @@ cargo test --workspace
 ```
 
 On Windows this needs the MSVC Rust toolchain and the Visual Studio C++ Build Tools.
+
+## Use it with an AI
+
+Build the server once:
+
+```
+cargo build --release -p joinwright-mcp
+```
+
+That gives `target/release/joinwright-mcp` (`joinwright-mcp.exe` on Windows). It speaks MCP over stdio by default, which is what desktop AI apps expect. With `--project PATH` it loads that project file if it exists and saves it after every kept change, so nothing is lost when the app closes.
+
+For apps that read an `mcpServers` config (Claude Desktop, Cursor and others):
+
+```json
+{
+  "mcpServers": {
+    "joinwright": {
+      "command": "C:/path/to/joinwright/target/release/joinwright-mcp.exe",
+      "args": ["--project", "C:/path/to/my-kitchen.json"]
+    }
+  }
+}
+```
+
+For Claude Code:
+
+```
+claude mcp add joinwright -- C:/path/to/joinwright-mcp.exe --project C:/path/to/my-kitchen.json
+```
+
+For clients that connect over HTTP, run `joinwright-mcp --http` and point them at `http://127.0.0.1:8765/mcp`. It only listens on this computer, because it has no login yet; `--http 127.0.0.1:9000` picks another port.
+
+| Tool | What it does |
+|---|---|
+| `get_catalog` | Materials, edge bands, fittings and rules, with the ids the other tools take |
+| `add_carcass`, `update_carcass` | Add a carcass, or change one by its piece id |
+| `rename_piece`, `remove_piece` | Rename or remove a piece |
+| `undo`, `redo` | Step through the history |
+| `get_design` | Every piece and part with its label, size and position |
+| `get_cut_list`, `get_hardware_list` | What to cut and what fittings to buy, as rows and CSV |
+| `export_project`, `import_project` | Get or replace the whole project file |
+
+Every change is rebuilt and checked before it's kept. A refused change comes back with a code, a message and the list of problems, and the design stays as it was, so the AI can correct itself. Lengths are millimeters, as numbers or strings, exact to a micrometer.
+
+Something to try: "Design an 800 mm wide, 2 m tall, 300 mm deep bookcase in white melamine with a grooved back, a fixed shelf at 1 m and two adjustable shelves, then give me the cut list and the hardware list."
 
 ## How it will work
 

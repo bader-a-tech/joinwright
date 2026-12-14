@@ -52,7 +52,7 @@ AI clients write `800` far more often than `"800"`, so a length also accepts a J
 - Modify: `crates/joinwright-core/Cargo.toml`, `src/units.rs`, and the files of every type in `CarcassParams`
 - Test: `crates/joinwright-core/tests/schema.rs`, plus unit tests in `units.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Unit tests in `units.rs`:
 
@@ -104,16 +104,16 @@ fn the_carcass_schema_lists_required_fields_and_rejects_extras() {
 
 `serde_json` is already a dependency of core; add `schemars` as a dev-dependency too so the test compiles under the feature.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-core --features schema`
 Expected: `lengths_accept_json_numbers` fails (numbers are refused today) and `schema.rs` fails to compile (no `JsonSchema`).
 
-- [ ] **Step 3: Accept numbers**
+- [x] **Step 3: Accept numbers**
 
 Replace `Length`'s `Deserialize` with a visitor that takes `visit_str`, `visit_i64`, `visit_u64` and `visit_f64`. Integers format with `to_string()`; floats must be finite and format with `format!("{value}")` (Rust prints the shortest text that round-trips, so `18.5` stays `18.5`). Every path ends in `Length::parse_mm`. The `expecting` text is "millimeters as a number or a decimal string, such as 18 or \"18.5\"".
 
-- [ ] **Step 4: Add the schemas**
+- [x] **Step 4: Add the schemas**
 
 In `crates/joinwright-core/Cargo.toml`:
 
@@ -150,12 +150,12 @@ impl schemars::JsonSchema for Length {
 
 Give every `CarcassParams` field and every enum variant a doc comment an AI can act on, with units and what each choice means (for example "Outside width of the carcass in millimeters", "Heights of fixed shelf undersides above the floor, in millimeters", "Requested heights of adjustable shelf undersides; each snaps to the nearest pin row"). The doc comments become schema descriptions.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-core --features schema`, then `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo fmt --all -- --check`.
 Expected: all pass and clean.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml Cargo.lock crates/joinwright-core/
@@ -171,7 +171,7 @@ git commit -m "Accept numeric lengths and add schemas for AI clients"
 - Modify: `crates/joinwright-output/src/cutlist.rs`, `src/hardware.rs`, `Cargo.toml` (add `serde`)
 - Test: unit tests in those files
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In the engine, a test that every `Rejection` variant has a distinct, stable code:
 
@@ -201,23 +201,23 @@ fn applied_changes_serialize_for_clients() {
 
 Use the real field names of `Change`; match whatever the struct holds. In the output crate, a test that a cut list row and a hardware row serialize with lengths as strings and the role in snake case.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-engine -p joinwright-output`
 Expected: compile errors (`no method named code`, `Serialize` not implemented).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 - `Rejection::code(&self) -> &'static str` with the codes above.
 - `#[derive(Serialize)]` on `Applied`, `Change` (with `#[serde(flatten)]` on its kind), `ChangeKind` (`#[serde(tag = "change", rename_all = "snake_case")]`), `Aspect` (`snake_case`).
 - `#[derive(Serialize)]` on `CutListRow` and `HardwareRow`. Banding pairs serialize as `{ "edge": "L1", "band": "pvc-2" }`: change the tuple to a small struct if that reads better, updating the CSV writer and tests.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test --workspace`, clippy with `-D warnings` and fmt check.
 Expected: all pass and clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml Cargo.lock crates/joinwright-engine/ crates/joinwright-output/
@@ -233,7 +233,7 @@ git commit -m "Give rejections stable codes and make results serializable"
 - Create: `crates/joinwright-mcp/Cargo.toml`, `src/lib.rs`, `src/views.rs`
 - Create: `crates/joinwright-mcp/tests/common/mod.rs`, `tests/catalog.rs`
 
-- [ ] **Step 1: Add the crate**
+- [x] **Step 1: Add the crate**
 
 Root `[workspace.dependencies]`:
 
@@ -280,7 +280,7 @@ rmcp = { workspace = true, features = ["client"] }
 workspace = true
 ```
 
-- [ ] **Step 2: Write the test harness and the failing tests**
+- [x] **Step 2: Write the test harness and the failing tests**
 
 `tests/common/mod.rs` runs the server and a client in one process over `tokio::io::duplex`:
 
@@ -391,12 +391,12 @@ async fn the_catalog_is_a_tool_and_a_resource() {
 }
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-mcp`
 Expected: compile errors (`JoinwrightServer` doesn't exist).
 
-- [ ] **Step 4: Write the server**
+- [x] **Step 4: Write the server**
 
 `src/lib.rs` (shape verified against 3.14.0; adapt names only where the compiler insists):
 
@@ -501,12 +501,12 @@ pub(crate) fn structured(value: &impl Serialize) -> CallToolResult {
 
 If `CallToolResult::structured` already fills the text content, drop the manual line. `Parameters` is unused until Task 4; leave the import out until then if clippy complains.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-mcp`, then the workspace gates.
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml Cargo.lock crates/joinwright-mcp/
@@ -554,7 +554,7 @@ An applied change is the engine's `Applied` serialized: `revision`, `added` (pie
 
 A refusal is a tool error built with `CallToolResult::structured_error`, holding `{ "code": rejection.code(), "message": rejection.to_string(), "issues": [...] }`, where `issues` is the report's issues for `INVALID_DESIGN` and absent otherwise. Its text content is the message, so text-only clients still see everything. Put this in `views::refused(&Rejection)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `tests/design.rs`, at least:
 
@@ -639,20 +639,20 @@ async fn every_tool_has_a_schema_and_a_description() {
 
 Also test rename (and a taken name refused with `NAME_TAKEN`), removal, and that two clients of one server see the same design (start one `JoinwrightServer`, clone it, serve both clones, change through one, read through the other).
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-mcp --test design`
 Expected: the tools are missing, so calls fail with "tool not found".
 
-- [ ] **Step 3: Implement the tools and views**
+- [x] **Step 3: Implement the tools and views**
 
 Each tool locks the engine, runs one engine call, and returns `views::structured(&applied)` or `views::refused(&rejection)`. Never hold the lock across an await other than the lock itself. Tool descriptions say what the tool does and when to use it, in one or two sentences.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-mcp`, then the workspace gates.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-mcp/
@@ -676,7 +676,7 @@ git commit -m "Add the design tools"
 
 `import_project` parses the value with `Project::from_json` on its text, so the schema version check and duplicate id check run, and a parse failure is a tool error with code `INVALID_PROJECT` and the parser's message. Then `Engine::load`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `tests/outputs.rs`:
 
@@ -686,20 +686,20 @@ git commit -m "Add the design tools"
 - Importing `{"schema_version": 99, ...}` gives `UNSUPPORTED_SCHEMA` or `INVALID_PROJECT` (whichever path catches it; assert the one the code takes), and `{"nonsense": true}` gives `INVALID_PROJECT`; the design is untouched after both.
 - Outputs of an empty design are empty lists, not errors.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-mcp --test outputs`
 Expected: tools not found.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Use the engine's `cut_list` and `hardware_list`; an error from either (which a valid design never gives) becomes a tool error with code `OUTPUT_FAILED`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p joinwright-mcp`, then the workspace gates.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-mcp/
@@ -762,22 +762,22 @@ let running = server.serve(rmcp::transport::stdio()).await?;
 running.waiting().await?;
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 - Argument parsing as a pure function `parse_args(&[String]) -> Result<Options, String>`: defaults, `--http`, `--http 127.0.0.1:9000`, `--http [::1]:9000`, `--http 0.0.0.0:9000` refused, `--project p.json`, an unknown flag refused.
 - Autosave (in `tests/design.rs`, using a fresh path under `std::env::temp_dir()` with the process id in its name, removed at the end): add a carcass through a server made with `with_project_file`, then `Project::from_json` of the file holds that carcass; a refused change leaves the file as it was; a new server made from the same path starts with the same design.
 - Loading a corrupt project file refuses to start with a message naming the file.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p joinwright-mcp`
 Expected: compile errors for the missing functions.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `main` uses `#[tokio::main]`, returns `std::process::ExitCode`, and prints every startup error to stderr.
 
-- [ ] **Step 4: Run the tests, then try it for real**
+- [x] **Step 4: Run the tests, then try it for real**
 
 Run: `cargo test -p joinwright-mcp`, then the workspace gates.
 
@@ -786,7 +786,7 @@ Then check both transports by hand and paste the output in the report:
 - stdio: `cargo build -p joinwright-mcp`, then pipe an `initialize` request, an `initialized` notification and a `tools/list` request (one JSON object per line) into `target/debug/joinwright-mcp.exe` and confirm the reply names `joinwright` and lists the tools.
 - HTTP: start `target/debug/joinwright-mcp.exe --http` in the background, POST an `initialize` request to `http://127.0.0.1:8765/mcp` with `Accept: application/json, text/event-stream` (PowerShell `Invoke-WebRequest` works), confirm the reply, confirm a request with `Host: evil.example` gets 403, then stop the server by its process id.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/joinwright-mcp/
@@ -800,7 +800,7 @@ git commit -m "Add the joinwright-mcp binary with stdio, HTTP and autosave"
 **Files:**
 - Modify: `README.md`, `docs/plans/2026-11-29-phase-1-roadmap.md`, this plan
 
-- [ ] **Step 1: Update the docs**
+- [x] **Step 1: Update the docs**
 
 - README: a "Use it with an AI" section in my voice, with:
   - Build: `cargo build --release -p joinwright-mcp`.
@@ -826,11 +826,11 @@ git commit -m "Add the joinwright-mcp binary with stdio, HTTP and autosave"
 
 No em or en dashes anywhere.
 
-- [ ] **Step 2: Run everything**
+- [x] **Step 2: Run everything**
 
 Run: `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo fmt --all -- --check`.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add README.md docs/
