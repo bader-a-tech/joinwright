@@ -488,6 +488,107 @@ fn rejects_adjustable_shelves_that_share_a_row() {
     );
 }
 
+fn too_close(first: &str, second: &str, from: Length, to: Length) -> TemplateError {
+    TemplateError::ShelvesTooClose {
+        first: first.to_string(),
+        second: second.to_string(),
+        from,
+        to,
+    }
+}
+
+#[test]
+fn rejects_fixed_shelves_that_overlap() {
+    let mut params = bookcase();
+    params.fixed_shelves = vec![Length::mm(1000), Length::mm(1010)];
+    assert_eq!(
+        build(&params),
+        Err(too_close(
+            "fixed shelf 0 at 1000 mm",
+            "fixed shelf 1 at 1010 mm",
+            Length::mm(1010),
+            Length::mm(1018)
+        ))
+    );
+}
+
+#[test]
+fn rejects_pin_holes_behind_a_fixed_shelf() {
+    // The adjustable shelf snaps to 1044.5 mm, so its pin holes reach down to
+    // 1039.5 mm, behind the end of a fixed shelf whose top is at 1042 mm.
+    let mut params = bookcase();
+    params.fixed_shelves = vec![Length::mm(1024)];
+    params.adjustable_shelves = vec![Length::mm(1044)];
+    assert_eq!(
+        build(&params),
+        Err(too_close(
+            "fixed shelf 0 at 1024 mm",
+            "adjustable shelf 0 at 1044.5 mm on the pin grid",
+            Length::tenth_mm(10395),
+            Length::mm(1042)
+        ))
+    );
+    params.fixed_shelves = vec![Length::tenth_mm(10215)];
+    assert!(build(&params).is_ok());
+}
+
+#[test]
+fn rejects_a_fixed_shelf_over_the_cam_housings_of_the_top() {
+    // With the top over the sides, the cam housings open on the sides' inside faces
+    // between 1950.5 and 1965.5 mm.
+    let mut params = bookcase();
+    params.top_bottom = TopBottomStyle::OverSides;
+    params.fixed_shelves = vec![Length::mm(1935)];
+    assert_eq!(
+        build(&params),
+        Err(too_close(
+            "the top",
+            "fixed shelf 0 at 1935 mm",
+            Length::tenth_mm(19505),
+            Length::mm(1953)
+        ))
+    );
+    params.fixed_shelves = vec![Length::tenth_mm(19325)];
+    assert!(build(&params).is_ok());
+}
+
+#[test]
+fn confirmat_pilot_holes_need_room_but_not_an_open_face() {
+    // With the top over the sides, the confirmat pilot holes run 34 mm down into the
+    // sides, from 1948 mm. They are inside the board, so a shelf may cover them, but
+    // the shelf's own screw holes must stay clear of them.
+    let mut params = bookcase();
+    params.top_bottom = TopBottomStyle::OverSides;
+    params.connector = Connector::Confirmat {
+        screw: HardwareId::new("confirmat-7x50"),
+    };
+    params.fixed_shelves = vec![Length::mm(1935)];
+    assert!(build(&params).is_ok());
+    params.fixed_shelves = vec![Length::mm(1940)];
+    assert_eq!(
+        build(&params),
+        Err(too_close(
+            "the top",
+            "fixed shelf 0 at 1940 mm",
+            Length::mm(1948),
+            Length::tenth_mm(19525)
+        ))
+    );
+
+    // The lowest pin row would run into the pilot holes from the bottom.
+    params.fixed_shelves = vec![Length::mm(1000)];
+    params.adjustable_shelves = vec![Length::mm(50)];
+    assert_eq!(
+        build(&params),
+        Err(too_close(
+            "the bottom",
+            "adjustable shelf 0 at 52.5 mm on the pin grid",
+            Length::tenth_mm(475),
+            Length::mm(52)
+        ))
+    );
+}
+
 #[test]
 fn rejects_a_carcass_too_narrow_for_adjustable_shelves() {
     let mut params = bookcase();

@@ -33,6 +33,13 @@ fn back(choice: u8) -> BackStyle {
 }
 
 proptest! {
+    // The template refuses a large share of what this generator asks for (hdf
+    // carcasses, crowded shelves), so allow more rejects than the default for long runs.
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 100_000,
+        ..ProptestConfig::default()
+    })]
+
     /// Every carcass the template accepts compiles, and every feature it gets is sound.
     #[test]
     fn every_accepted_carcass_compiles_into_sound_features(

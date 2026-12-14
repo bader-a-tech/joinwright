@@ -40,6 +40,25 @@ pub fn compiled(params: CarcassParams) -> Piece {
     compile(&piece, &catalog).expect("the carcass compiles")
 }
 
+/// Like `compiled`, but first moves part `label` up or down so its underside sits at
+/// `z`. The template refuses shelves that crowd each other, so the tests for the
+/// checks that catch crowding move a shelf after the template has built the carcass.
+pub fn compiled_with_part_at(params: CarcassParams, label: &str, z: Length) -> Piece {
+    let catalog = Catalog::builtin();
+    let mut piece = Template::Carcass(params)
+        .build(PieceId(0), "Bookcase", &catalog)
+        .expect("a valid carcass");
+    let part = piece
+        .parts
+        .iter_mut()
+        .find(|p| p.label == label)
+        .unwrap_or_else(|| panic!("no part {label}"));
+    let shift = z - part.bounds.min.z;
+    part.bounds.min.z += shift;
+    part.bounds.max.z += shift;
+    compile(&piece, &catalog).expect("the carcass compiles")
+}
+
 pub fn codes(report: &Report) -> Vec<Code> {
     report.codes()
 }

@@ -2,7 +2,9 @@ use joinwright_core::catalog::Catalog;
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::piece::PieceId;
-use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
+use joinwright_core::template::{
+    BackStyle, CarcassParams, Connector, Template, TemplateError, TopBottomStyle,
+};
 use joinwright_core::units::Length;
 use joinwright_output::cutlist::cut_list;
 use proptest::prelude::*;
@@ -61,9 +63,18 @@ proptest! {
             shelf_pin: HardwareId::new("shelf-pin-5"),
         };
         let catalog = Catalog::builtin();
-        let piece = Template::Carcass(params).build(PieceId(0), "Prop", &catalog);
-        prop_assert!(piece.is_ok(), "template rejected generated params: {:?}", piece);
-        let rows = cut_list(&[piece.unwrap()], &catalog);
+        let piece = match Template::Carcass(params).build(PieceId(0), "Prop", &catalog) {
+            Ok(piece) => piece,
+            // A shelf right at the top or bottom crowds its fittings, which the
+            // generator does not avoid.
+            Err(TemplateError::ShelvesTooClose { .. }) => {
+                return Err(TestCaseError::reject("the shelf crowds the top or bottom"));
+            }
+            Err(error) => {
+                return Err(TestCaseError::fail(format!("template rejected generated params: {error:?}")));
+            }
+        };
+        let rows = cut_list(&[piece], &catalog);
         prop_assert!(rows.is_ok(), "cut list failed: {:?}", rows);
     }
 }

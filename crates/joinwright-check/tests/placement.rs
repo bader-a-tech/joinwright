@@ -1,6 +1,6 @@
 mod common;
 
-use common::{bookcase, codes, compiled};
+use common::{bookcase, codes, compiled, compiled_with_part_at};
 use joinwright_check::{Code, Report, validate};
 use joinwright_core::catalog::Catalog;
 use joinwright_core::feature::{Feature, HoleKind};
@@ -199,9 +199,11 @@ fn a_detached_pair_joined_to_each_other_is_reported() {
 
 #[test]
 fn overlapping_shelves_collide() {
+    // The template refuses overlapping shelves, so shelf G is moved down onto F after.
     let mut params = bookcase();
-    params.fixed_shelves = vec![Length::mm(1000), Length::mm(1005)];
-    let report = validate(&[compiled(params)], &Catalog::builtin());
+    params.fixed_shelves = vec![Length::mm(1000), Length::mm(1100)];
+    let piece = compiled_with_part_at(params, "G", Length::mm(1005));
+    let report = validate(&[piece], &Catalog::builtin());
     // The two shelves' dowel holes in each side overlap too, a real second fault.
     assert_eq!(codes(&report), vec![Code::Collision, Code::HolesCollide]);
     let collision = report
@@ -217,11 +219,13 @@ fn a_shelf_pin_row_through_a_cam_housing_is_reported() {
     let mut params = bookcase();
     params.top_bottom = TopBottomStyle::OverSides;
     params.fixed_shelves.clear();
-    params.adjustable_shelves = vec![Length::mm(60)];
+    params.adjustable_shelves = vec![Length::mm(100)];
     // The bottom hosts the sides, so each side has a cam housing at z 42, 15 mm wide
-    // and drilled 12 mm in. A shelf asked for at 60 snaps to the lowest row, 52.5, so
-    // its pin holes sit at z 50, 5 mm wide. They overlap from z 47.5 to 49.5.
-    let report = validate(&[compiled(params)], &Catalog::builtin());
+    // and drilled 12 mm in. The template refuses a shelf on the lowest row, 52.5, so
+    // the shelf is built on the next row and moved down after. Its pin holes then sit
+    // at z 50, 5 mm wide, and overlap the housing from z 47.5 to 49.5.
+    let piece = compiled_with_part_at(params, "F", Length::tenth_mm(525));
+    let report = validate(&[piece], &Catalog::builtin());
     assert_eq!(codes(&report), vec![Code::HolesCollide]);
     let parts: Vec<_> = report.issues.iter().map(|i| i.parts.clone()).collect();
     assert_eq!(parts, vec![vec!["A".to_string()], vec!["B".to_string()]]);

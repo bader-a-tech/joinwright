@@ -51,6 +51,15 @@ pub enum TemplateError {
     #[error("two adjustable shelves snap to the same pin row at {row} mm")]
     AdjustableShelvesShareRow { row: Length },
     #[error(
+        "{first} and {second} are too close: on the sides, their panels or fittings would overlap between {from} and {to} mm"
+    )]
+    ShelvesTooClose {
+        first: String,
+        second: String,
+        from: Length,
+        to: Length,
+    },
+    #[error(
         "a board {thickness} mm thick is too thin for a {groove} mm back groove; it needs at least {required} mm"
     )]
     TooThinForGroove {

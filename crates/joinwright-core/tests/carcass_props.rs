@@ -73,12 +73,14 @@ fn params(
     }
 }
 
-/// Builds the piece, or `None` when two adjustable shelves snapped to one pin row,
-/// the one rejection the generator cannot avoid. Any other error fails the test.
+/// Builds the piece, or `None` when shelves land too close together, the one
+/// rejection the generator cannot avoid. Any other error fails the test.
 fn build(p: &CarcassParams) -> Option<Piece> {
     match Template::Carcass(p.clone()).build(PieceId(0), "Prop", &Catalog::builtin()) {
         Ok(piece) => Some(piece),
-        Err(TemplateError::AdjustableShelvesShareRow { .. }) => None,
+        Err(
+            TemplateError::AdjustableShelvesShareRow { .. } | TemplateError::ShelvesTooClose { .. },
+        ) => None,
         Err(error) => panic!("generated params are always valid: {error}"),
     }
 }
@@ -97,7 +99,7 @@ proptest! {
     ) {
         let p = params(width, height, depth, over_sides, back, confirmat, &fixed, &adjustable);
         let Some(piece) = build(&p) else {
-            return Err(TestCaseError::reject("adjustable shelves share a pin row"));
+            return Err(TestCaseError::reject("shelves landed too close together"));
         };
         let outer = Aabb::from_corners(Vec3::ZERO, Vec3::mm(width, depth, height));
 

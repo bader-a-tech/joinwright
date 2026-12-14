@@ -137,6 +137,7 @@ pub(super) fn build(
     fixed.sort();
 
     let mut snapped = Vec::new();
+    let mut pin_hole = Length::ZERO;
     if !p.adjustable_shelves.is_empty() {
         let min = t * 2 + rules.shelf_clearance * 2 + MIN_OPENING;
         if p.width < min {
@@ -146,7 +147,8 @@ pub(super) fn build(
                 actual: p.width,
             });
         }
-        let pin_radius = shelf_pin_radius(&p.shelf_pin, catalog)?;
+        pin_hole = shelf_pin_hole(&p.shelf_pin, catalog)?;
+        let pin_radius = pin_hole / 2;
         for (index, &requested) in p.adjustable_shelves.iter().enumerate() {
             let error = TemplateError::AdjustableShelfOutsideOpening {
                 index,
@@ -163,11 +165,13 @@ pub(super) fn build(
             }
             snapped.push(z);
         }
-        snapped.sort();
-        if let Some(pair) = snapped.windows(2).find(|pair| pair[0] == pair[1]) {
-            return Err(TemplateError::AdjustableShelvesShareRow { row: pair[0] });
-        }
     }
+    let requested_order = snapped.clone();
+    snapped.sort();
+    if let Some(pair) = snapped.windows(2).find(|pair| pair[0] == pair[1]) {
+        return Err(TemplateError::AdjustableShelvesShareRow { row: pair[0] });
+    }
+    check_shelf_room(p, t, &requested_order, pin_hole, catalog)?;
 
     let mut b = Builder::new(id, name, p.front_edge_band.clone());
 
@@ -501,11 +505,138 @@ fn check_size(p: &CarcassParams, t: Length) -> Result<(), TemplateError> {
     Ok(())
 }
 
-fn shelf_pin_radius(id: &HardwareId, catalog: &Catalog) -> Result<Length, TemplateError> {
+fn shelf_pin_hole(id: &HardwareId, catalog: &Catalog) -> Result<Length, TemplateError> {
     match hardware_kind(id, catalog, "shelf_pin")? {
-        HardwareKind::ShelfPin(spec) => Ok(spec.hole_diameter / 2),
+        HardwareKind::ShelfPin(spec) => Ok(spec.hole_diameter),
         _ => unreachable!("hardware_kind already checked the kind"),
     }
+}
+
+/// Where a fixed joint's fittings sit on a side, as distances.
+struct Reach {
+    /// From the middle of a panel joined to the side's face, up and down.
+    across: Length,
+    /// Into the end of a side that sits between the top and bottom.
+    into_end: Length,
+    /// The part of that end the fittings open onto the side's inside face, measured
+    /// from the end, if any. A cam housing does; a confirmat pilot hole does not.
+    open_at_end: Option<(Length, Length)>,
+}
+
+fn fitting_reach(
+    connector: &Connector,
+    t: Length,
+    catalog: &Catalog,
+) -> Result<Reach, TemplateError> {
+    Ok(match connector {
+        Connector::CamDowel { cam, dowel } => {
+            let (HardwareKind::CamLock(cam), HardwareKind::Dowel(dowel)) = (
+                hardware_kind(cam, catalog, "cam_lock")?,
+                hardware_kind(dowel, catalog, "dowel")?,
+            ) else {
+                unreachable!("hardware_kind already checked the kinds");
+            };
+            let housing = cam.housing_diameter / 2;
+            Reach {
+                across: cam.bolt_face_hole_diameter.max(dowel.diameter) / 2,
+                into_end: (cam.housing_setback + housing).max(dowel.edge_hole_depth),
+                open_at_end: Some((cam.housing_setback - housing, cam.housing_setback + housing)),
+            }
+        }
+        Connector::Confirmat { screw } => {
+            let HardwareKind::Confirmat(screw) = hardware_kind(screw, catalog, "confirmat")? else {
+                unreachable!("hardware_kind already checked the kind");
+            };
+            Reach {
+                across: screw.face_hole_diameter / 2,
+                into_end: screw.screw_length - t + screw.edge_hole_extra,
+                open_at_end: None,
+            }
+        }
+    })
+}
+
+/// A range of height on the sides, from low to high.
+type Span = (Length, Length);
+
+/// What a horizontal panel takes up on the sides: the stretch of the inside face it
+/// covers or needs open, and the stretch its holes are drilled in.
+struct Band {
+    name: String,
+    face: Option<Span>,
+    holes: Span,
+}
+
+fn overlap(a: Span, b: Span) -> Option<Span> {
+    (a.0 < b.1 && b.0 < a.1).then(|| (a.0.max(b.0), a.1.min(b.1)))
+}
+
+/// Rejects shelves that crowd each other, the top or the bottom. Two panels may not
+/// share any stretch of a side's inside face, or panels collide, a shelf covers a cam
+/// housing or a pin hole, or pin holes open into another panel's end. Nor may their
+/// holes share any stretch of height, or they run into each other inside the side.
+/// `snapped` holds adjustable shelf heights in the order they were requested.
+fn check_shelf_room(
+    p: &CarcassParams,
+    t: Length,
+    snapped: &[Length],
+    pin_hole: Length,
+    catalog: &Catalog,
+) -> Result<(), TemplateError> {
+    let reach = fitting_reach(&p.connector, t, catalog)?;
+    let joined = |name: String, z: Length| {
+        let middle = z + t / 2;
+        Band {
+            name,
+            face: Some((z, z + t)),
+            holes: (middle - reach.across, middle + reach.across),
+        }
+    };
+    let h = p.height;
+    let mut bands = match p.top_bottom {
+        TopBottomStyle::BetweenSides => vec![
+            joined("the bottom".to_string(), Length::ZERO),
+            joined("the top".to_string(), h - t),
+        ],
+        TopBottomStyle::OverSides => vec![
+            Band {
+                name: "the bottom".to_string(),
+                face: reach.open_at_end.map(|(near, far)| (t + near, t + far)),
+                holes: (t, t + reach.into_end),
+            },
+            Band {
+                name: "the top".to_string(),
+                face: reach
+                    .open_at_end
+                    .map(|(near, far)| (h - t - far, h - t - near)),
+                holes: (h - t - reach.into_end, h - t),
+            },
+        ],
+    };
+    for (index, &z) in p.fixed_shelves.iter().enumerate() {
+        bands.push(joined(format!("fixed shelf {index} at {z} mm"), z));
+    }
+    for (index, &z) in snapped.iter().enumerate() {
+        bands.push(Band {
+            name: format!("adjustable shelf {index} at {z} mm on the pin grid"),
+            face: Some((z - pin_hole, z + t)),
+            holes: (z - pin_hole, z),
+        });
+    }
+    for (i, a) in bands.iter().enumerate() {
+        for b in &bands[i + 1..] {
+            let faces = a.face.zip(b.face).and_then(|(x, y)| overlap(x, y));
+            if let Some((from, to)) = faces.or_else(|| overlap(a.holes, b.holes)) {
+                return Err(TemplateError::ShelvesTooClose {
+                    first: a.name.clone(),
+                    second: b.name.clone(),
+                    from,
+                    to,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Snaps a requested shelf underside to the nearest pin position. Pin hole centers
