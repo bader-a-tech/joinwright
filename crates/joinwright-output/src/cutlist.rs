@@ -46,13 +46,18 @@ pub fn cut_list(pieces: &[Piece], catalog: &Catalog) -> Result<Vec<CutListRow>, 
     let mut rows = Vec::new();
     for piece in pieces {
         for part in &piece.parts {
-            rows.push(row_for(piece, part, catalog)?);
+            rows.push(cut_list_row(piece, part, catalog)?);
         }
     }
     Ok(rows)
 }
 
-fn row_for(piece: &Piece, part: &Part, catalog: &Catalog) -> Result<CutListRow, CutListError> {
+/// Builds the cut list row for one part of `piece`.
+pub fn cut_list_row(
+    piece: &Piece,
+    part: &Part,
+    catalog: &Catalog,
+) -> Result<CutListRow, CutListError> {
     let material =
         catalog
             .material(&part.material)
