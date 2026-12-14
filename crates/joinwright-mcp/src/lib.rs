@@ -17,6 +17,7 @@ use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -29,29 +30,80 @@ Every change is rebuilt and checked; a refused change leaves the design untouche
 get_design shows every part with its label and size. undo and redo step through history. \
 get_cut_list and get_hardware_list give what to cut and what fittings to buy. export_project returns the project file, and import_project loads one.";
 
+/// The server. Clones share one engine, so every session sees one design.
 #[derive(Clone)]
 pub struct JoinwrightServer {
     engine: Arc<Mutex<Engine>>,
+    /// Where every kept change is saved, if anywhere.
+    project_file: Option<Arc<PathBuf>>,
 }
 
 impl JoinwrightServer {
+    /// A server with an empty design that is never saved.
     pub fn new(catalog: Catalog) -> Self {
         JoinwrightServer {
             engine: Arc::new(Mutex::new(Engine::new(catalog))),
+            project_file: None,
         }
     }
 
-    /// Runs one change on the engine and turns the outcome into a tool result.
+    /// A server that saves the design to `path` after every kept change. If `path`
+    /// exists it is loaded first, and a file that can't be loaded is refused with a
+    /// message naming it, so a design is never silently replaced by an empty one.
+    pub fn with_project_file(catalog: Catalog, path: &Path) -> Result<Self, String> {
+        let mut engine = Engine::new(catalog);
+        let refused =
+            |reason: String| format!("can't load the project file {}: {reason}", path.display());
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let project = Project::from_json(&text).map_err(|e| refused(e.to_string()))?;
+                engine.load(project).map_err(|e| refused(e.to_string()))?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(refused(error.to_string())),
+        }
+        Ok(JoinwrightServer {
+            engine: Arc::new(Mutex::new(engine)),
+            project_file: Some(Arc::new(path.to_path_buf())),
+        })
+    }
+
+    /// Runs one change on the engine and turns the outcome into a tool result. A kept
+    /// change is saved while the lock is still held, so two clients' saves can't
+    /// interleave and the file always holds the latest design.
     async fn change(
         &self,
         run: impl FnOnce(&mut Engine) -> Result<Applied, Rejection>,
     ) -> CallToolResult {
-        let outcome = run(&mut *self.engine.lock().await);
-        match outcome {
-            Ok(applied) => views::structured(&applied),
+        let mut engine = self.engine.lock().await;
+        let revision = engine.revision();
+        match run(&mut engine) {
+            Ok(applied) => {
+                let saved = match &self.project_file {
+                    Some(path) if engine.revision() != revision => {
+                        Some(save(engine.project(), path))
+                    }
+                    _ => None,
+                };
+                views::applied(&applied, saved)
+            }
             Err(rejection) => views::refused(&rejection),
         }
     }
+}
+
+/// Writes the project next to `path`, then renames it over `path`, so a crash
+/// mid-write never leaves a half-written file.
+fn save(project: &Project, path: &Path) -> Result<(), String> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, project.to_json())
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|error| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("couldn't save to {}: {error}", path.display())
+        })
 }
 
 /// Tool arguments, or why they could not be read. rmcp turns arguments that don't
@@ -350,5 +402,37 @@ impl ServerHandler for JoinwrightServer {
             ResourceContents::text(text, &request.uri).with_mime_type("application/json"),
         ])
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_replaces_the_file_and_leaves_no_temporary() {
+        let path =
+            std::env::temp_dir().join(format!("joinwright-save-{}.json", std::process::id()));
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(".tmp");
+        std::fs::write(&path, "old").unwrap();
+
+        let project = Project::new(&Catalog::builtin());
+        save(&project, &path).unwrap();
+        assert_eq!(
+            Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap(),
+            project
+        );
+        assert!(!PathBuf::from(&tmp).exists());
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_names_the_file() {
+        let path = std::env::temp_dir()
+            .join(format!("joinwright-no-such-dir-{}", std::process::id()))
+            .join("project.json");
+        let error = save(&Project::new(&Catalog::builtin()), &path).unwrap_err();
+        assert!(error.contains(&path.display().to_string()), "{error}");
     }
 }

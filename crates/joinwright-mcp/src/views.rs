@@ -6,7 +6,7 @@ use joinwright_core::part::{Part, Role};
 use joinwright_core::piece::PieceId;
 use joinwright_core::project::{Project, ProjectError};
 use joinwright_core::template::{CarcassParams, Template};
-use joinwright_engine::{Engine, Rejection};
+use joinwright_engine::{Applied, Engine, Rejection};
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -15,6 +15,21 @@ use serde_json::{Value, json};
 /// only read text (`CallToolResult::structured` fills both).
 pub(crate) fn structured(value: &impl Serialize) -> CallToolResult {
     CallToolResult::structured(serde_json::to_value(value).expect("tool results always serialize"))
+}
+
+/// A kept change. With a project file, `saved` says whether it reached the file and,
+/// if not, `save_error` says why; the change is kept in memory either way.
+pub(crate) fn applied(applied: &Applied, saved: Option<Result<(), String>>) -> CallToolResult {
+    let mut body = serde_json::to_value(applied).expect("applied changes serialize");
+    match saved {
+        Some(Ok(())) => body["saved"] = json!(true),
+        Some(Err(reason)) => {
+            body["saved"] = json!(false);
+            body["save_error"] = json!(reason);
+        }
+        None => {}
+    }
+    CallToolResult::structured(body)
 }
 
 /// A refused change: `{ code, message, issues }`, with `issues` only for an invalid

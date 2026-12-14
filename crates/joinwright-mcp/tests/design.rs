@@ -1,8 +1,10 @@
 mod common;
 
 use joinwright_core::catalog::Catalog;
+use joinwright_core::project::Project;
 use joinwright_mcp::JoinwrightServer;
 use serde_json::json;
+use std::path::PathBuf;
 
 #[tokio::test]
 async fn an_ai_designs_a_bookcase_end_to_end() {
@@ -293,4 +295,128 @@ async fn two_clients_share_one_design() {
 
     first.stop().await;
     second.stop().await;
+}
+
+/// A fresh project file path for one test, removed when dropped.
+struct TempProject(PathBuf);
+
+impl TempProject {
+    fn new(test: &str) -> TempProject {
+        let path =
+            std::env::temp_dir().join(format!("joinwright-mcp-{}-{test}.json", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        TempProject(path)
+    }
+}
+
+impl Drop for TempProject {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        let mut tmp = self.0.clone().into_os_string();
+        tmp.push(".tmp");
+        let _ = std::fs::remove_file(tmp);
+    }
+}
+
+#[tokio::test]
+async fn every_kept_change_is_saved_to_the_project_file() {
+    let file = TempProject::new("autosave");
+    let server = JoinwrightServer::with_project_file(Catalog::builtin(), &file.0).unwrap();
+    let h = common::start_with(server).await;
+
+    let added = h
+        .ok(
+            "add_carcass",
+            json!({ "name": "Bookcase", "carcass": common::bookcase() }),
+        )
+        .await;
+    assert_eq!(added["saved"], true, "{added}");
+    let saved = Project::from_json(&std::fs::read_to_string(&file.0).unwrap()).unwrap();
+    assert_eq!(saved.pieces.len(), 1);
+    assert_eq!(saved.pieces[0].name, "Bookcase");
+
+    let before = std::fs::read(&file.0).unwrap();
+    let mut crowded = common::bookcase();
+    crowded["fixed_shelves"] = json!([1000, 1005]);
+    h.refused(
+        "update_carcass",
+        json!({ "piece_id": 0, "carcass": crowded }),
+    )
+    .await;
+    assert_eq!(std::fs::read(&file.0).unwrap(), before);
+
+    let renamed = h
+        .ok("rename_piece", json!({ "piece_id": 0, "name": "Study" }))
+        .await;
+    assert_eq!(renamed["saved"], true);
+    let design = h.ok("get_design", json!({})).await;
+    h.stop().await;
+
+    let again = JoinwrightServer::with_project_file(Catalog::builtin(), &file.0).unwrap();
+    let h = common::start_with(again).await;
+    let mut reopened = h.ok("get_design", json!({})).await;
+    let mut design = design;
+    reopened.as_object_mut().unwrap().remove("revision");
+    design.as_object_mut().unwrap().remove("revision");
+    assert_eq!(reopened, design);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn without_a_project_file_nothing_says_saved() {
+    let h = common::start().await;
+    let added = h
+        .ok(
+            "add_carcass",
+            json!({ "name": "Bookcase", "carcass": common::bookcase() }),
+        )
+        .await;
+    assert!(added.get("saved").is_none(), "{added}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_failed_save_keeps_the_change_and_says_why() {
+    let dir = TempProject::new("missing-dir");
+    let path = dir.0.join("project.json");
+    let server = JoinwrightServer::with_project_file(Catalog::builtin(), &path).unwrap();
+    let h = common::start_with(server).await;
+
+    let added = h
+        .ok(
+            "add_carcass",
+            json!({ "name": "Bookcase", "carcass": common::bookcase() }),
+        )
+        .await;
+    assert_eq!(added["saved"], false, "{added}");
+    assert!(
+        added["save_error"]
+            .as_str()
+            .unwrap()
+            .contains("project.json"),
+        "{added}"
+    );
+    let design = h.ok("get_design", json!({})).await;
+    assert_eq!(design["pieces"][0]["name"], "Bookcase");
+    h.stop().await;
+}
+
+#[test]
+fn a_corrupt_project_file_refuses_to_start() {
+    let file = TempProject::new("corrupt");
+    std::fs::write(&file.0, "{ not json").unwrap();
+    let error = JoinwrightServer::with_project_file(Catalog::builtin(), &file.0)
+        .err()
+        .expect("refused");
+    assert!(error.contains(&file.0.display().to_string()), "{error}");
+
+    std::fs::write(
+        &file.0,
+        r#"{ "schema_version": 1, "catalog_version": "1999.1.0", "pieces": [] }"#,
+    )
+    .unwrap();
+    let error = JoinwrightServer::with_project_file(Catalog::builtin(), &file.0)
+        .err()
+        .expect("refused");
+    assert!(error.contains("1999.1.0"), "{error}");
 }
