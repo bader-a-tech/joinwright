@@ -58,6 +58,12 @@ pub enum TemplateError {
         groove: Length,
         required: Length,
     },
+    #[error("a {thickness} mm board is too thin or thick for {hardware:?}: {reason}")]
+    BoardDoesNotFit {
+        hardware: String,
+        thickness: Length,
+        reason: String,
+    },
     #[error("screw {screw:?} is {length} mm long, too short to fix a {thickness} mm back")]
     ScrewTooShortForBack {
         screw: String,

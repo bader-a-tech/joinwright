@@ -252,6 +252,33 @@ fn rejects_hardware_of_the_wrong_kind() {
 }
 
 #[test]
+fn rejects_a_board_too_thin_for_the_cam() {
+    let mut params = bookcase();
+    params.material = MaterialId::new("hdf-3");
+    params.back = BackStyle::Open;
+    let result = build(&params);
+    assert!(
+        matches!(&result, Err(TemplateError::BoardDoesNotFit { hardware, .. }) if hardware == "cam-15"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn rejects_a_board_too_thin_for_the_confirmat() {
+    let mut params = bookcase();
+    params.material = MaterialId::new("hdf-3");
+    params.back = BackStyle::Open;
+    params.connector = Connector::Confirmat {
+        screw: HardwareId::new("confirmat-7x50"),
+    };
+    let result = build(&params);
+    assert!(
+        matches!(&result, Err(TemplateError::BoardDoesNotFit { hardware, .. }) if hardware == "confirmat-7x50"),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn template_serializes_with_a_template_tag() {
     let json = serde_json::to_value(Template::Carcass(bookcase())).unwrap();
     assert_eq!(json["template"], "carcass");

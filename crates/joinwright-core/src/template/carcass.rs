@@ -104,6 +104,7 @@ pub(super) fn build(
     check_size(p, t)?;
     let back = back_layout(&p.back, catalog)?;
     check_back_fits(&back, p, t, rules)?;
+    check_board_fits(p, t, catalog)?;
 
     let (w, h, d) = (p.width, p.height, p.depth);
     let zero = Length::ZERO;
@@ -410,6 +411,71 @@ fn check_back_fits(
             min: min_depth,
             actual: p.depth,
         });
+    }
+    Ok(())
+}
+
+/// Rejects boards the fittings can't work in: outside a fitting's thickness range, or
+/// too thin to keep material behind its deepest hole.
+fn check_board_fits(p: &CarcassParams, t: Length, catalog: &Catalog) -> Result<(), TemplateError> {
+    let behind = catalog.rules.min_material_behind_hole;
+    let reject = |hardware: &HardwareId, reason: String| TemplateError::BoardDoesNotFit {
+        hardware: hardware.0.clone(),
+        thickness: t,
+        reason,
+    };
+    match &p.connector {
+        Connector::CamDowel { cam, dowel } => {
+            if let HardwareKind::CamLock(spec) = hardware_kind(cam, catalog, "cam_lock")? {
+                let (min, max) = (spec.min_board_thickness, spec.max_board_thickness);
+                if !(min..=max).contains(&t) {
+                    return Err(reject(
+                        cam,
+                        format!("it is outside the cam's {min} to {max} mm range"),
+                    ));
+                }
+                if spec.bolt_face_hole_depth + behind > t || spec.housing_depth + behind > t {
+                    return Err(reject(
+                        cam,
+                        format!("the cam holes would leave less than {behind} mm behind them"),
+                    ));
+                }
+            }
+            if let HardwareKind::Dowel(spec) = hardware_kind(dowel, catalog, "dowel")?
+                && spec.face_hole_depth + behind > t
+            {
+                return Err(reject(
+                    dowel,
+                    format!("the dowel hole would leave less than {behind} mm behind it"),
+                ));
+            }
+        }
+        Connector::Confirmat { screw } => {
+            if let HardwareKind::Confirmat(spec) = hardware_kind(screw, catalog, "confirmat")? {
+                let (min, max) = (spec.min_board_thickness, spec.max_board_thickness);
+                if !(min..=max).contains(&t) {
+                    return Err(reject(
+                        screw,
+                        format!("it is outside the confirmat's {min} to {max} mm range"),
+                    ));
+                }
+                if spec.screw_length <= t {
+                    return Err(reject(
+                        screw,
+                        "the screw would go right through the side".to_string(),
+                    ));
+                }
+            }
+        }
+    }
+    if !p.adjustable_shelves.is_empty()
+        && let HardwareKind::ShelfPin(spec) = hardware_kind(&p.shelf_pin, catalog, "shelf_pin")?
+        && spec.hole_depth + behind > t
+    {
+        return Err(reject(
+            &p.shelf_pin,
+            format!("the pin hole would leave less than {behind} mm behind it"),
+        ));
     }
     Ok(())
 }
