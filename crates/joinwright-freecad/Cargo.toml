@@ -1,0 +1,28 @@
+[package]
+name = "joinwright-freecad"
+description = "Joinwright for FreeCAD: shows the design live in a FreeCAD document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+name = "joinwright_freecad"
+crate-type = ["cdylib"]
+# A test binary would link FreeCAD's Python, which isn't there outside FreeCAD. The
+# logic is tested in joinwright-scene, and this module inside FreeCAD by
+# `cargo xtask freecad-check`.
+test = false
+doctest = false
+
+[dependencies]
+joinwright-core.workspace = true
+joinwright-engine.workspace = true
+joinwright-scene.workspace = true
+pyo3.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/joinwright-check", "crates/joinwright-core", "crates/joinwright-engine", "crates/joinwright-joinery", "crates/joinwright-mcp", "crates/joinwright-output", "crates/joinwright-scene"]
+members = ["crates/joinwright-check", "crates/joinwright-core", "crates/joinwright-engine", "crates/joinwright-joinery", "crates/joinwright-mcp", "crates/joinwright-output", "crates/joinwright-scene", "crates/joinwright-freecad", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ joinwright-engine = { path = "crates/joinwright-engine" }
 joinwright-joinery = { path = "crates/joinwright-joinery" }
 joinwright-output = { path = "crates/joinwright-output" }
 joinwright-scene = { path = "crates/joinwright-scene" }
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
