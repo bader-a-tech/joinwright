@@ -657,3 +657,76 @@ fn rejections_explain_themselves() {
     assert!(text.starts_with("piece 0 \"Bookcase\": "), "{text}");
     assert!(text.contains("must be at least"), "{text}");
 }
+
+#[test]
+fn a_huge_carcass_is_refused_fast_and_changes_nothing() {
+    let mut engine = with_bookcase();
+    let before = engine.project().clone();
+    let mut huge = bookcase();
+    huge.depth = Length::mm(100_000_000);
+    let started = std::time::Instant::now();
+    let rejection = engine
+        .apply(Command::AddPiece {
+            name: "Huge".to_string(),
+            template: Template::Carcass(huge),
+        })
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    assert!(elapsed.as_millis() < 100, "took {elapsed:?}");
+    assert!(
+        matches!(
+            rejection,
+            Rejection::Template {
+                error: TemplateError::TooLarge {
+                    dimension: "depth",
+                    ..
+                },
+                ..
+            }
+        ),
+        "{rejection:?}"
+    );
+    assert_eq!(rejection.code(), "TEMPLATE");
+    assert!(
+        rejection.to_string().contains("at most 10000"),
+        "{rejection}"
+    );
+    assert_eq!(engine.project(), &before);
+}
+
+/// The most work one carcass can ask for: every dimension at the maximum, an applied
+/// back screwed all round, and the most shelves allowed. It must still be quick, so a
+/// client can't stall the server with any one change.
+#[test]
+fn the_largest_allowed_carcass_is_still_quick() {
+    use joinwright_core::catalog::MAX_LENGTH;
+    use joinwright_core::template::MAX_SHELVES;
+    let mut params = bookcase();
+    params.width = MAX_LENGTH;
+    params.height = MAX_LENGTH;
+    params.depth = MAX_LENGTH;
+    params.back = BackStyle::Applied {
+        material: MaterialId::new("hdf-3"),
+        screw: HardwareId::new("screw-3.5x16"),
+    };
+    // Fixed shelves every 192 mm from 200 mm, and adjustable ones between them.
+    params.fixed_shelves = (0..MAX_SHELVES as i64)
+        .map(|i| Length::mm(200 + 192 * i))
+        .collect();
+    params.adjustable_shelves = (0..MAX_SHELVES as i64)
+        .map(|i| Length::mm(296 + 192 * i))
+        .collect();
+    let mut engine = Engine::new(Catalog::builtin());
+    let started = std::time::Instant::now();
+    let outcome = engine.apply(add(params));
+    let elapsed = started.elapsed();
+    // Every panel is far larger than a sheet, so the design is refused, but only after
+    // it has been built, compiled and fully checked: the slowest path there is.
+    match outcome {
+        Err(Rejection::Invalid(report)) => assert!(!report.issues.is_empty()),
+        other => panic!("expected an invalid design, got {other:?}"),
+    }
+    // About 0.6 s in a debug build and 30 ms in release; it took 9 s before the hole
+    // check stopped comparing every pair.
+    assert!(elapsed.as_secs_f64() < 3.0, "took {elapsed:?}");
+}

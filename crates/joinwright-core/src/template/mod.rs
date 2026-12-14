@@ -2,7 +2,7 @@
 
 mod carcass;
 
-pub use carcass::{BackStyle, CarcassParams, Connector, TopBottomStyle};
+pub use carcass::{BackStyle, CarcassParams, Connector, MAX_SHELVES, TopBottomStyle};
 
 use crate::catalog::Catalog;
 use crate::piece::{Piece, PieceId};
@@ -53,6 +53,19 @@ pub enum TemplateError {
         dimension: &'static str,
         min: Length,
         actual: Length,
+    },
+    #[error("{dimension} must be at most {max} mm, got {actual} mm")]
+    TooLarge {
+        dimension: &'static str,
+        max: Length,
+        actual: Length,
+    },
+    #[error("a carcass can have at most {max} {kind} shelves, got {count}")]
+    TooManyShelves {
+        /// "fixed" or "adjustable".
+        kind: &'static str,
+        max: usize,
+        count: usize,
     },
     #[error("fixed shelf {index} at {height} mm must sit between {low} and {high} mm")]
     ShelfOutsideOpening {

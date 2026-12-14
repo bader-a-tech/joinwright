@@ -847,3 +847,56 @@ fn rejects_a_carcass_too_narrow_for_adjustable_shelves() {
         })
     );
 }
+
+#[test]
+fn a_carcass_larger_than_the_maximum_is_refused_fast() {
+    use joinwright_core::catalog::MAX_LENGTH;
+    assert_eq!(MAX_LENGTH, Length::mm(10_000));
+    for dimension in ["width", "height", "depth"] {
+        for size in [10_001, 100_000_000, 10_000_000_000] {
+            let mut params = bookcase();
+            let field = match dimension {
+                "width" => &mut params.width,
+                "height" => &mut params.height,
+                _ => &mut params.depth,
+            };
+            *field = Length::mm(size);
+            let started = std::time::Instant::now();
+            assert_eq!(
+                build(&params),
+                Err(TemplateError::TooLarge {
+                    dimension,
+                    max: MAX_LENGTH,
+                    actual: Length::mm(size),
+                })
+            );
+            assert!(started.elapsed().as_millis() < 100, "{dimension} {size}");
+        }
+    }
+    let mut deepest = bookcase();
+    deepest.depth = MAX_LENGTH;
+    assert!(build(&deepest).is_ok());
+}
+
+#[test]
+fn a_carcass_holds_a_limited_number_of_shelves() {
+    use joinwright_core::template::MAX_SHELVES;
+    assert_eq!(MAX_SHELVES, 50);
+    let mut params = bookcase();
+    params.fixed_shelves = vec![Length::mm(1000); MAX_SHELVES + 1];
+    assert_eq!(
+        build(&params),
+        Err(TemplateError::TooManyShelves {
+            kind: "fixed",
+            max: MAX_SHELVES,
+            count: MAX_SHELVES + 1,
+        })
+    );
+    let mut params = bookcase();
+    params.adjustable_shelves = vec![Length::mm(400); MAX_SHELVES + 1];
+    let error = build(&params).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "a carcass can have at most 50 adjustable shelves, got 51"
+    );
+}

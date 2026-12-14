@@ -34,6 +34,9 @@ get_cut_list and get_hardware_list give what to cut and what fittings to buy. ex
 #[derive(Clone)]
 pub struct JoinwrightServer {
     engine: Arc<Mutex<Engine>>,
+    /// The engine's catalog, which never changes, kept outside the lock so reading it
+    /// never waits behind a change.
+    catalog: Arc<Catalog>,
     /// Where every kept change is saved, if anywhere.
     project_file: Option<Arc<PathBuf>>,
 }
@@ -41,9 +44,14 @@ pub struct JoinwrightServer {
 impl JoinwrightServer {
     /// A server with an empty design that is never saved.
     pub fn new(catalog: Catalog) -> Self {
+        Self::from_engine(Engine::new(catalog), None)
+    }
+
+    fn from_engine(engine: Engine, project_file: Option<PathBuf>) -> Self {
         JoinwrightServer {
-            engine: Arc::new(Mutex::new(Engine::new(catalog))),
-            project_file: None,
+            catalog: Arc::new(engine.catalog().clone()),
+            engine: Arc::new(Mutex::new(engine)),
+            project_file: project_file.map(Arc::new),
         }
     }
 
@@ -62,10 +70,21 @@ impl JoinwrightServer {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(refused(error.to_string())),
         }
-        Ok(JoinwrightServer {
-            engine: Arc::new(Mutex::new(engine)),
-            project_file: Some(Arc::new(path.to_path_buf())),
-        })
+        Ok(Self::from_engine(engine, Some(path.to_path_buf())))
+    }
+
+    /// Runs `work` on the engine on a blocking thread, holding the lock throughout.
+    /// Building, compiling and checking a large design can take a while, and this keeps
+    /// it off the async workers, so other sessions' transport keeps running meanwhile.
+    async fn with_engine<R: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Engine) -> R + Send + 'static,
+    ) -> R {
+        let mut engine = self.engine.clone().lock_owned().await;
+        match tokio::task::spawn_blocking(move || work(&mut engine)).await {
+            Ok(result) => result,
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
+        }
     }
 
     /// Runs one change on the engine and turns the outcome into a tool result. A kept
@@ -73,22 +92,25 @@ impl JoinwrightServer {
     /// interleave and the file always holds the latest design.
     async fn change(
         &self,
-        run: impl FnOnce(&mut Engine) -> Result<Applied, Rejection>,
+        run: impl FnOnce(&mut Engine) -> Result<Applied, Rejection> + Send + 'static,
     ) -> CallToolResult {
-        let mut engine = self.engine.lock().await;
-        let revision = engine.revision();
-        match run(&mut engine) {
-            Ok(applied) => {
-                let saved = match &self.project_file {
-                    Some(path) if engine.revision() != revision => {
-                        Some(save(engine.project(), path))
-                    }
-                    _ => None,
-                };
-                views::applied(&applied, saved)
+        let project_file = self.project_file.clone();
+        self.with_engine(move |engine| {
+            let revision = engine.revision();
+            match run(engine) {
+                Ok(applied) => {
+                    let saved = match &project_file {
+                        Some(path) if engine.revision() != revision => {
+                            Some(save(engine.project(), path))
+                        }
+                        _ => None,
+                    };
+                    views::applied(&applied, saved)
+                }
+                Err(rejection) => views::refused(&rejection),
             }
-            Err(rejection) => views::refused(&rejection),
-        }
+        })
+        .await
     }
 }
 
@@ -196,15 +218,21 @@ struct ImportProjectArgs {
 #[tool_router]
 impl JoinwrightServer {
     #[tool(
-        description = "The catalog: materials, edge bands, hardware and the design rules, with the ids other tools take."
+        description = "The catalog: materials, edge bands, hardware and the design rules, with the ids other tools take.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_catalog(&self) -> Result<CallToolResult, McpError> {
-        let engine = self.engine.lock().await;
-        Ok(views::structured(engine.catalog()))
+        Ok(views::structured(&*self.catalog))
     }
 
     #[tool(
-        description = "Add a new carcass (a box of two sides, top, bottom, optional back and shelves) to the design. Returns the new piece's id in `added`, which update_carcass, rename_piece and remove_piece take, and every part it created by label. A refused carcass leaves the design unchanged; read the error's code and message, fix the parameters and call again."
+        description = "Add a new carcass (a box of two sides, top, bottom, optional back and shelves) to the design. Returns the new piece's id in `added`, which update_carcass, rename_piece and remove_piece take, and every part it created by label. A refused carcass leaves the design unchanged; read the error's code and message, fix the parameters and call again.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
     )]
     async fn add_carcass(
         &self,
@@ -214,7 +242,7 @@ impl JoinwrightServer {
             Ok(args) => args,
             Err(error) => return views::invalid_arguments(&error),
         };
-        self.change(|engine| {
+        self.change(move |engine| {
             engine.apply(Command::AddPiece {
                 name: args.name,
                 template: Template::Carcass(args.carcass),
@@ -224,7 +252,13 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Replace the parameters of an existing carcass, for example to change its size, shelves or back. The whole carcass is rebuilt and checked; the result lists every part that was added, removed, moved, resized or modified. A refused change leaves the design unchanged."
+        description = "Replace the parameters of an existing carcass, for example to change its size, shelves or back. The whole carcass is rebuilt and checked; the result lists every part that was added, removed, moved, resized or modified. A refused change leaves the design unchanged, and undo steps back from a kept one.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn update_carcass(
         &self,
@@ -234,7 +268,7 @@ impl JoinwrightServer {
             Ok(args) => args,
             Err(error) => return views::invalid_arguments(&error),
         };
-        self.change(|engine| {
+        self.change(move |engine| {
             engine.apply(Command::UpdatePiece {
                 piece: PieceId(args.piece_id),
                 template: Template::Carcass(args.carcass),
@@ -244,7 +278,13 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Give a piece a new name. Names are unique in the design, so a name another piece already has is refused with NAME_TAKEN. The parts and their labels do not change."
+        description = "Give a piece a new name. Names are unique in the design, so a name another piece already has is refused with NAME_TAKEN. The parts and their labels do not change.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn rename_piece(
         &self,
@@ -254,7 +294,7 @@ impl JoinwrightServer {
             Ok(args) => args,
             Err(error) => return views::invalid_arguments(&error),
         };
-        self.change(|engine| {
+        self.change(move |engine| {
             engine.apply(Command::RenamePiece {
                 piece: PieceId(args.piece_id),
                 name: args.name,
@@ -264,7 +304,13 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Remove a piece and all its parts from the design. Use undo to bring it back. Its id is never given to another piece."
+        description = "Remove a piece and all its parts from the design. Use undo to bring it back. Its id is never given to another piece.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn remove_piece(
         &self,
@@ -274,7 +320,7 @@ impl JoinwrightServer {
             Ok(args) => args,
             Err(error) => return views::invalid_arguments(&error),
         };
-        self.change(|engine| {
+        self.change(move |engine| {
             engine.apply(Command::RemovePiece {
                 piece: PieceId(args.piece_id),
             })
@@ -283,67 +329,91 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Step back to the design before the last kept change (add, update, rename or remove), and list the parts that changed. Refused with NOTHING_TO_UNDO when there is no history."
+        description = "Step back to the design before the last kept change (add, update, rename or remove), and list the parts that changed. Refused with NOTHING_TO_UNDO when there is no history.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
     )]
     async fn undo(&self) -> CallToolResult {
         self.change(Engine::undo).await
     }
 
     #[tool(
-        description = "Step forward again after undo, and list the parts that changed. Refused with NOTHING_TO_REDO when nothing was undone, or after a new change since the undo."
+        description = "Step forward again after undo, and list the parts that changed. Refused with NOTHING_TO_REDO when nothing was undone, or after a new change since the undo.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
     )]
     async fn redo(&self) -> CallToolResult {
         self.change(Engine::redo).await
     }
 
     #[tool(
-        description = "The whole current design: its revision, and every piece with its id, name, template parameters exactly as stored, and every part with its label, role, material, size and position in millimeters, and its banded edges. Read this before update_carcass to get the parameters to change, and after changes to see the result."
+        description = "The whole current design: its revision, and every piece with its id, name, template parameters exactly as stored, and every part with its label, role, material, size and position in millimeters, and its banded edges. Read this before update_carcass to get the parameters to change, and after changes to see the result.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_design(&self) -> CallToolResult {
-        let engine = self.engine.lock().await;
-        views::structured(&views::design(&engine))
+        self.with_engine(|engine| views::structured(&views::design(engine)))
+            .await
     }
 
     #[tool(
-        description = "The cut list of the current design: one row per part to cut, with its piece, role, material, finished length, width and thickness in millimeters, quantity, grain and banded edges (L1 and L2 are the long edges, W1 and W2 the short ones). `rows` is for reading and `csv` is the same list ready for a spreadsheet or panel saw optimizer."
+        description = "The cut list of the current design: one row per part to cut, with its piece, role, material, finished length, width and thickness in millimeters, quantity, grain and banded edges (L1 and L2 are the long edges, W1 and W2 the short ones). `rows` is for reading and `csv` is the same list ready for a spreadsheet or panel saw optimizer.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_cut_list(&self) -> CallToolResult {
-        let engine = self.engine.lock().await;
-        match engine.cut_list() {
+        self.with_engine(|engine| match engine.cut_list() {
             Ok(rows) => views::structured(&views::Output {
                 csv: joinwright_output::cutlist::to_csv(&rows),
                 rows: &rows,
             }),
             Err(error) => views::output_failed(&error),
-        }
+        })
+        .await
     }
 
     #[tool(
-        description = "The hardware list of the current design: every fitting to buy (cam locks, dowels, shelf pins, screws) by catalog id, with how many. `rows` is for reading and `csv` is the same list for a spreadsheet."
+        description = "The hardware list of the current design: every fitting to buy (cam locks, dowels, shelf pins, screws) by catalog id, with how many. `rows` is for reading and `csv` is the same list for a spreadsheet.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_hardware_list(&self) -> CallToolResult {
-        let engine = self.engine.lock().await;
-        match engine.hardware_list() {
+        self.with_engine(|engine| match engine.hardware_list() {
             Ok(rows) => views::structured(&views::Output {
                 csv: joinwright_output::hardware::to_csv(&rows),
                 rows: &rows,
             }),
             Err(error) => views::output_failed(&error),
-        }
+        })
+        .await
     }
 
     #[tool(
-        description = "The current design as a project file: `project` is the whole design (decisions only; parts are rebuilt from it) as one JSON object. Save it to keep the design, or pass it unchanged to import_project to load it again, here or on another server."
+        description = "The current design as a project file: `project` is the whole design (decisions only; parts are rebuilt from it) as one JSON object. Save it to keep the design, or pass it unchanged to import_project to load it again, here or on another server. It also shows the exact shape import_project expects.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn export_project(&self) -> CallToolResult {
-        let engine = self.engine.lock().await;
-        views::structured(&views::Export {
-            project: engine.project(),
+        self.with_engine(|engine| {
+            views::structured(&views::Export {
+                project: engine.project(),
+            })
         })
+        .await
     }
 
     #[tool(
-        description = "Replace the whole design with a project file, such as one export_project returned. Every piece is rebuilt and checked first; a project that can't be read is refused with INVALID_PROJECT, and one that fails its checks with the engine's code, and either way the design is unchanged. A loaded project clears the undo history."
+        description = "Replace the whole design with a project file, such as one export_project returned (call export_project to see the expected shape). The current design is discarded and the undo history cleared, so there is no undo past an import: if the current design matters, call export_project first and keep its result. Every piece is rebuilt and checked before anything changes; a project that can't be read is refused with INVALID_PROJECT, and one that fails its checks with the engine's code, and either way the design is unchanged.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn import_project(
         &self,
@@ -354,11 +424,13 @@ impl JoinwrightServer {
             Err(error) => return views::invalid_arguments(&error),
         };
         let text = serde_json::Value::Object(args.project).to_string();
+        // `from_json` checks the schema version, so an unsupported one is refused here
+        // as INVALID_PROJECT and the engine's UNSUPPORTED_SCHEMA is never reached.
         let project = match Project::from_json(&text) {
             Ok(project) => project,
             Err(error) => return views::invalid_project(&error),
         };
-        self.change(|engine| engine.load(project)).await
+        self.change(move |engine| engine.load(project)).await
     }
 }
 
@@ -396,8 +468,7 @@ impl ServerHandler for JoinwrightServer {
                 Some(serde_json::json!({ "uri": request.uri })),
             ));
         }
-        let text = serde_json::to_string_pretty(self.engine.lock().await.catalog())
-            .expect("the catalog serializes");
+        let text = serde_json::to_string_pretty(&*self.catalog).expect("the catalog serializes");
         Ok(ReadResourceResult::new(vec![
             ResourceContents::text(text, &request.uri).with_mime_type("application/json"),
         ])

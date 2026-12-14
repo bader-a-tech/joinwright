@@ -420,3 +420,193 @@ fn a_corrupt_project_file_refuses_to_start() {
         .expect("refused");
     assert!(error.contains("1999.1.0"), "{error}");
 }
+
+#[tokio::test]
+async fn a_huge_carcass_is_refused_fast() {
+    let h = common::start().await;
+    for depth in [100_000_000_i64, 10_000_000_000] {
+        let mut huge = common::bookcase();
+        huge["depth"] = json!(depth);
+        let started = std::time::Instant::now();
+        let error = h
+            .refused("add_carcass", json!({ "name": "Huge", "carcass": huge }))
+            .await;
+        let elapsed = started.elapsed();
+        assert!(elapsed.as_millis() < 1000, "took {elapsed:?}");
+        assert_eq!(error["code"], "TEMPLATE");
+        assert!(
+            error["message"].as_str().unwrap().contains("at most 10000"),
+            "{error}"
+        );
+    }
+    assert_eq!(h.ok("get_design", json!({})).await["pieces"], json!([]));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn an_invalid_design_lists_every_issue() {
+    let h = common::start().await;
+    // Too tall and too wide for a 2800 x 2070 sheet, with a dozen shelves that are too.
+    let mut tall = common::bookcase();
+    tall["width"] = json!(3000);
+    tall["height"] = json!(3000);
+    tall["fixed_shelves"] = json!((0..12).map(|i| 200 + 192 * i).collect::<Vec<_>>());
+    tall["adjustable_shelves"] = json!([]);
+    let error = h
+        .refused("add_carcass", json!({ "name": "Tall", "carcass": tall }))
+        .await;
+    assert_eq!(error["code"], "INVALID_DESIGN");
+    let issues = error["issues"].as_array().unwrap();
+    assert!(issues.len() > 10, "{error}");
+    for issue in issues {
+        assert_eq!(issue["code"], "PANEL_EXCEEDS_SHEET", "{issue}");
+        assert_eq!(issue["severity"], "error", "{issue}");
+        assert_eq!(issue["piece"], "Tall", "{issue}");
+        assert_eq!(issue["parts"].as_array().unwrap().len(), 1, "{issue}");
+        assert!(issue["message"].as_str().unwrap().contains("sheet"));
+    }
+    // The message shows the first ten and counts the rest; the array has them all.
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains(&format!("and {} more", issues.len() - 10)),
+        "{message}"
+    );
+    assert_eq!(h.ok("get_design", json!({})).await["revision"], 0);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn malformed_arguments_to_every_tool_are_invalid_arguments() {
+    let h = common::start().await;
+    h.ok(
+        "add_carcass",
+        json!({ "name": "Bookcase", "carcass": common::bookcase() }),
+    )
+    .await;
+    let cases = [
+        ("update_carcass", json!({ "carcass": common::bookcase() })),
+        ("update_carcass", json!({ "piece_id": 0 })),
+        (
+            "update_carcass",
+            json!({ "piece_id": -1, "carcass": common::bookcase() }),
+        ),
+        (
+            "update_carcass",
+            json!({ "piece_id": "0", "carcass": common::bookcase() }),
+        ),
+        (
+            "update_carcass",
+            json!({ "piece_id": 0, "carcass": common::bookcase(), "extra": true }),
+        ),
+        ("rename_piece", json!({ "piece_id": 0 })),
+        ("rename_piece", json!({ "name": "Study" })),
+        ("rename_piece", json!({ "piece_id": -1, "name": "Study" })),
+        ("rename_piece", json!({ "piece_id": 0, "name": 5 })),
+        ("remove_piece", json!({})),
+        ("remove_piece", json!({ "piece_id": -1 })),
+        ("remove_piece", json!({ "piece_id": 4_294_967_296_u64 })),
+        ("remove_piece", json!({ "piece_id": 0.5 })),
+        ("remove_piece", json!({ "piece_id": 0, "force": true })),
+    ];
+    for (tool, arguments) in cases {
+        let error = h.refused(tool, arguments.clone()).await;
+        assert_eq!(error["code"], "INVALID_ARGUMENTS", "{tool} {arguments}");
+    }
+    // None of them touched the design.
+    let design = h.ok("get_design", json!({})).await;
+    assert_eq!(design["revision"], 1);
+    assert_eq!(design["pieces"][0]["name"], "Bookcase");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn names_and_piece_counts_have_limits() {
+    let h = common::start().await;
+    let long = "x".repeat(201);
+    let error = h
+        .refused(
+            "add_carcass",
+            json!({ "name": long, "carcass": common::bookcase() }),
+        )
+        .await;
+    assert_eq!(error["code"], "NAME_TOO_LONG");
+
+    // 201 pieces, more than a project may hold, arrive in one project file.
+    let mut piece = common::bookcase();
+    piece["template"] = json!("carcass");
+    let pieces: Vec<_> = (0..201)
+        .map(|i| {
+            let mut piece = piece.clone();
+            piece["id"] = json!(i);
+            piece["name"] = json!(format!("Case {i}"));
+            piece
+        })
+        .collect();
+    let project = json!({ "schema_version": 1, "catalog_version": "2026.11.0", "pieces": pieces });
+    let error = h
+        .refused("import_project", json!({ "project": project }))
+        .await;
+    assert_eq!(error["code"], "PIECE_LIMIT");
+    assert_eq!(h.ok("get_design", json!({})).await["revision"], 0);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn concurrent_changes_are_all_kept() {
+    let server = JoinwrightServer::new(Catalog::builtin());
+    let first = common::start_with(server.clone()).await;
+    let second = common::start_with(server).await;
+    let add = |name: &str| json!({ "name": name, "carcass": common::bookcase() });
+    let (a, b, c, d) = tokio::join!(
+        first.ok("add_carcass", add("A")),
+        second.ok("add_carcass", add("B")),
+        first.ok("add_carcass", add("C")),
+        second.ok("add_carcass", add("D")),
+    );
+    let mut ids: Vec<u64> = [a, b, c, d]
+        .iter()
+        .map(|added| added["added"].as_u64().unwrap())
+        .collect();
+    ids.sort();
+    assert_eq!(ids, [0, 1, 2, 3]);
+    let design = first.ok("get_design", json!({})).await;
+    assert_eq!(design["revision"], 4);
+    assert_eq!(design["pieces"].as_array().unwrap().len(), 4);
+    first.stop().await;
+    second.stop().await;
+}
+
+#[tokio::test]
+async fn tools_say_whether_they_change_the_design() {
+    let h = common::start().await;
+    let tools = h.client.list_all_tools().await.unwrap();
+    let annotations = |name: &str| {
+        let tool = tools.iter().find(|t| t.name == name).unwrap();
+        serde_json::to_value(tool.annotations.as_ref().expect("annotated")).unwrap()
+    };
+    for name in [
+        "get_catalog",
+        "get_design",
+        "get_cut_list",
+        "get_hardware_list",
+        "export_project",
+    ] {
+        let a = annotations(name);
+        assert_eq!(a["readOnlyHint"], true, "{name} {a}");
+        assert_eq!(a["idempotentHint"], true, "{name} {a}");
+    }
+    for name in ["import_project", "remove_piece"] {
+        let a = annotations(name);
+        assert_eq!(a["readOnlyHint"], false, "{name} {a}");
+        assert_eq!(a["destructiveHint"], true, "{name} {a}");
+    }
+    assert_eq!(annotations("add_carcass")["destructiveHint"], false);
+    let import = tools.iter().find(|t| t.name == "import_project").unwrap();
+    let description = import.description.as_deref().unwrap();
+    assert!(
+        description.contains("export_project first"),
+        "{description}"
+    );
+    assert!(description.contains("no undo"), "{description}");
+    h.stop().await;
+}

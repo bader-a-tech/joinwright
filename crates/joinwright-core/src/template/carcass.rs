@@ -1,7 +1,7 @@
 //! The carcass template: two sides, a top, a bottom, an optional back and shelves.
 
 use super::{Crowding, TemplateError};
-use crate::catalog::{Catalog, Rules};
+use crate::catalog::{Catalog, MAX_LENGTH, Rules};
 use crate::connection::{Connection, ConnectionId, Joint};
 use crate::geometry::{Aabb, Axis, Direction, Vec3};
 use crate::hardware::{HardwareId, HardwareKind};
@@ -81,13 +81,13 @@ pub enum Connector {
 #[serde(deny_unknown_fields)]
 pub struct CarcassParams {
     /// Outside width of the carcass in millimeters, side to side. At least twice the
-    /// board thickness plus 100.
+    /// board thickness plus 100, and at most 10000.
     pub width: Length,
     /// Outside height of the carcass in millimeters, floor to top. At least twice the
-    /// board thickness plus 100.
+    /// board thickness plus 100, and at most 10000.
     pub height: Length,
     /// Outside depth of the carcass in millimeters, front edge to back face, including
-    /// an applied back. At least 100, and more with a back.
+    /// an applied back. At least 100, and more with a back, and at most 10000.
     pub depth: Length,
     /// Catalog material of the sides, top, bottom and shelves, such as
     /// "melamine-white-18". Its thickness is the board thickness every other rule uses.
@@ -105,10 +105,12 @@ pub struct CarcassParams {
     /// Heights of fixed shelf undersides above the floor, in millimeters, in any order.
     /// Each must lie between the top face of the bottom (the board thickness) and the
     /// height minus two board thicknesses. Fixed shelves are joined with the connector,
-    /// so they may not crowd each other, the top, the bottom or their fittings.
+    /// so they may not crowd each other, the top, the bottom or their fittings. At most
+    /// 50 of them.
     #[serde(default)]
     pub fixed_shelves: Vec<Length>,
-    /// Requested heights of adjustable shelf undersides above the floor, in millimeters.
+    /// Requested heights of adjustable shelf undersides above the floor, in millimeters,
+    /// at most 50 of them.
     /// Each request must lie between the board thickness and the height minus two board
     /// thicknesses, then snaps to the nearest pin row of the catalog's System 32 grid
     /// (rows every 32 mm in the built-in catalog). The snapped row must not be above
@@ -133,6 +135,11 @@ fn default_shelf_pin() -> HardwareId {
 const MIN_OPENING: Length = Length::mm(100);
 const MIN_DEPTH: Length = Length::mm(100);
 
+/// The most fixed shelves, and separately the most adjustable shelves, one carcass
+/// can have. With `MAX_LENGTH` this bounds the holes in a side, whose pairwise checks
+/// are the slowest part of building and checking a piece.
+pub const MAX_SHELVES: usize = 50;
+
 enum BackLayout {
     Open,
     Grooved {
@@ -152,6 +159,7 @@ pub(super) fn build(
     name: &str,
     catalog: &Catalog,
 ) -> Result<Piece, TemplateError> {
+    check_limits(p)?;
     let rules = &catalog.rules;
     let t = material_thickness(&p.material, catalog)?;
     let joint = connector_joint(&p.connector, catalog)?;
@@ -540,6 +548,35 @@ fn check_board_fits(p: &CarcassParams, t: Length, catalog: &Catalog) -> Result<(
             &p.shelf_pin,
             format!("the pin hole would leave less than {behind} mm behind it"),
         ));
+    }
+    Ok(())
+}
+
+/// The upper limits, checked before anything else. The connectors along a joint, and
+/// so the holes in a side, grow with the depth, width and height, and the holes are
+/// checked in pairs, so an unbounded carcass could keep the engine busy for minutes
+/// or run it out of memory.
+fn check_limits(p: &CarcassParams) -> Result<(), TemplateError> {
+    for (dimension, actual) in [("width", p.width), ("height", p.height), ("depth", p.depth)] {
+        if actual > MAX_LENGTH {
+            return Err(TemplateError::TooLarge {
+                dimension,
+                max: MAX_LENGTH,
+                actual,
+            });
+        }
+    }
+    for (kind, count) in [
+        ("fixed", p.fixed_shelves.len()),
+        ("adjustable", p.adjustable_shelves.len()),
+    ] {
+        if count > MAX_SHELVES {
+            return Err(TemplateError::TooManyShelves {
+                kind,
+                max: MAX_SHELVES,
+                count,
+            });
+        }
     }
     Ok(())
 }

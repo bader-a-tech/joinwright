@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use thiserror::Error;
 
-/// No catalog length may exceed 10 m, which keeps every derived dimension far from overflow.
-const MAX_CATALOG_LENGTH: Length = Length::mm(10_000);
+/// The longest length anything may have: a catalog value, or a carcass's width,
+/// height or depth. 10 m keeps every derived dimension far from overflow and bounds
+/// the work of building and checking a piece, which grows with its size.
+pub const MAX_LENGTH: Length = Length::mm(10_000);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -248,10 +250,10 @@ fn require_positive(id: &str, name: &str, value: Length) -> Result<(), CatalogEr
             id,
             format!("{name} must be greater than 0, got {value}"),
         ))
-    } else if value > MAX_CATALOG_LENGTH {
+    } else if value > MAX_LENGTH {
         Err(invalid(
             id,
-            format!("{name} must be at most {MAX_CATALOG_LENGTH} mm, got {value}"),
+            format!("{name} must be at most {MAX_LENGTH} mm, got {value}"),
         ))
     } else {
         Ok(())
@@ -264,10 +266,10 @@ fn require_non_negative(id: &str, name: &str, value: Length) -> Result<(), Catal
             id,
             format!("{name} must not be negative, got {value}"),
         ))
-    } else if value > MAX_CATALOG_LENGTH {
+    } else if value > MAX_LENGTH {
         Err(invalid(
             id,
-            format!("{name} must be at most {MAX_CATALOG_LENGTH} mm, got {value}"),
+            format!("{name} must be at most {MAX_LENGTH} mm, got {value}"),
         ))
     } else {
         Ok(())

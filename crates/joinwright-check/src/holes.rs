@@ -5,7 +5,7 @@
 use crate::report::{Code, Issue};
 use joinwright_core::catalog::Rules;
 use joinwright_core::feature::{Feature, Groove, Hole};
-use joinwright_core::geometry::{Axis, Vec3};
+use joinwright_core::geometry::{Aabb, Axis, Vec3};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
 
@@ -42,9 +42,13 @@ pub(crate) fn check(piece: &Piece, rules: &Rules, out: &mut Vec<Issue>) {
                 Feature::Hole(_) => None,
             })
             .collect();
-        for (i, a) in holes.iter().enumerate() {
+        let envelopes: Vec<Aabb> = holes.iter().map(|hole| hole.envelope()).collect();
+        let mut pairs = near_pairs(&envelopes, rules.min_material_behind_hole)
+            .into_iter()
+            .peekable();
+        for (i, &a) in holes.iter().enumerate() {
             for groove in &grooves {
-                if groove.connection != a.connection && a.envelope().overlaps(&groove.region) {
+                if groove.connection != a.connection && envelopes[i].overlaps(&groove.region) {
                     out.push(Issue::error(
                         Code::HolesCollide,
                         piece,
@@ -57,11 +61,12 @@ pub(crate) fn check(piece: &Piece, rules: &Rules, out: &mut Vec<Issue>) {
                     ));
                 }
             }
-            for b in &holes[i + 1..] {
+            while let Some((_, j)) = pairs.next_if(|&(first, _)| first == i) {
+                let b = holes[j];
                 if a.connection == b.connection {
                     continue;
                 }
-                if a.envelope().overlaps(&b.envelope()) {
+                if envelopes[i].overlaps(&envelopes[j]) {
                     out.push(Issue::error(
                         Code::HolesCollide,
                         piece,
@@ -88,6 +93,41 @@ pub(crate) fn check(piece: &Piece, rules: &Rules, out: &mut Vec<Issue>) {
             }
         }
     }
+}
+
+/// Every pair `(i, j)`, `i < j`, of envelopes that could collide or meet, in the order
+/// a loop over all pairs would visit them. A pair that collides overlaps on every axis,
+/// and a pair that meets overlaps across its drill axis and is less than `behind` apart
+/// along it, so on any one axis the two are less than `behind` apart. Sweeping along
+/// the axis where the holes spread furthest finds those pairs without comparing every
+/// pair: a side can have thousands of holes, and comparing all of them took seconds.
+fn near_pairs(envelopes: &[Aabb], behind: Length) -> Vec<(usize, usize)> {
+    let spread = |axis: Axis| {
+        let starts = envelopes.iter().map(|e| e.min.get(axis));
+        match (starts.clone().min(), starts.max()) {
+            (Some(low), Some(high)) => high - low,
+            _ => Length::ZERO,
+        }
+    };
+    let axis = Axis::ALL
+        .into_iter()
+        .max_by_key(|&axis| spread(axis))
+        .unwrap_or(Axis::X);
+    let behind = behind.max(Length::ZERO);
+    let mut order: Vec<usize> = (0..envelopes.len()).collect();
+    order.sort_by_key(|&i| envelopes[i].min.get(axis));
+    let mut pairs = Vec::new();
+    for (k, &i) in order.iter().enumerate() {
+        let reach = envelopes[i].max.get(axis) + behind;
+        for &j in &order[k + 1..] {
+            if envelopes[j].min.get(axis) > reach {
+                break;
+            }
+            pairs.push((i.min(j), i.max(j)));
+        }
+    }
+    pairs.sort_unstable();
+    pairs
 }
 
 /// Two blind holes on one line, drilled toward each other from opposite faces, whose
@@ -197,5 +237,68 @@ mod tests {
         assert!(!meet(&low, &beside, behind));
         beside.entry.y = Length::from_um(107_999);
         assert!(meet(&low, &beside, behind));
+    }
+
+    /// The sweep finds every pair that collides or meets: the same pairs a loop over
+    /// all pairs would, on a crowded mix of holes drilled along every axis.
+    #[test]
+    fn the_sweep_misses_no_pair_that_collides_or_meets() {
+        let behind = Length::mm(4);
+        let directions = [
+            Direction::PosX,
+            Direction::NegX,
+            Direction::PosY,
+            Direction::NegY,
+            Direction::PosZ,
+            Direction::NegZ,
+        ];
+        let mut holes = Vec::new();
+        let mut seed: i64 = 7;
+        let mut next = |range: i64| {
+            seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+            seed % range
+        };
+        for _ in 0..400 {
+            let mut h = hole(next(200), directions[next(6) as usize], 4 + next(20));
+            h.entry = Vec3::mm(next(120), next(120), next(120));
+            h.diameter = Length::mm(2 + next(12));
+            holes.push(h);
+        }
+        // Pairs drilled toward each other along each axis that leave too little between.
+        for k in 0..30 {
+            let (axis, at) = ([Axis::X, Axis::Y, Axis::Z][k % 3], 300 + 40 * k as i64);
+            let toward = Direction::along(axis, true);
+            let mut a = hole(0, toward, 8);
+            a.entry = Vec3::mm(at, at, at).with(axis, Length::ZERO);
+            let mut b = hole(0, toward.opposite(), 8);
+            b.entry = Vec3::mm(at, at, at).with(axis, Length::mm(18));
+            holes.extend([a, b]);
+        }
+        let envelopes: Vec<Aabb> = holes.iter().map(Hole::envelope).collect();
+        let found = near_pairs(&envelopes, behind);
+        let mut expected = Vec::new();
+        for i in 0..holes.len() {
+            for j in i + 1..holes.len() {
+                if envelopes[i].overlaps(&envelopes[j]) || meet(&holes[i], &holes[j], behind) {
+                    expected.push((i, j));
+                }
+            }
+        }
+        assert!(
+            expected.len() > 100,
+            "too few pairs to test: {}",
+            expected.len()
+        );
+        let meeting = expected
+            .iter()
+            .filter(|&&(i, j)| !envelopes[i].overlaps(&envelopes[j]))
+            .count();
+        assert!(meeting >= 30, "too few meeting pairs to test: {meeting}");
+        let missed: Vec<_> = expected.iter().filter(|p| !found.contains(p)).collect();
+        assert!(missed.is_empty(), "missed {missed:?}");
+        assert!(
+            found.windows(2).all(|w| w[0] < w[1]),
+            "pairs are in loop order"
+        );
     }
 }
