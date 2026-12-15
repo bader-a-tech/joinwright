@@ -14,7 +14,7 @@ Phase 1 is too big for one implementation plan, so I split it into eight plans. 
 | 1E | Assembly planner | A checked, physically possible build order |
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
 
-Progress: plans 1A, 1B1, 1B2, 1D and 1C are done. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening, shelf spacing and cam clearance checks in the template, engine limits and id rules), so the code is the source of truth where the two differ.
+Progress: plans 1A, 1B1, 1B2, 1D, 1C and 1H are done, and 1G continues on top of 1H: plinths, legs and doors are in, and drawers and handles come next. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening, shelf spacing and cam clearance checks in the template, engine limits and id rules), so the code is the source of truth where the two differ.
 
 ## FreeCAD instead of an app of my own
 
@@ -53,6 +53,12 @@ The point of Joinwright is to design furniture with any AI inside a real open-so
 - Later (FreeCAD): only changed pieces are redrawn, but a piece that only moved (because one before it got wider) is redrawn too. Draw each piece in its own frame and move it with FreeCAD's Placement, so a move costs nothing.
 - Later (FreeCAD): publishing to the Addon Manager needs a prebuilt module for Windows, Linux and macOS from CI. The Addon Manager doesn't pick binaries per platform, so the add-on has to ship all of them or fetch the right one on first start.
 - Later (FreeCAD): a TechDraw sheet per board, with its holes dimensioned, for the workshop.
+- Later (FreeCAD MCP): Sketcher and PartDesign tools, so an agent can make constrained sketches and feature-based bodies, not only Part shapes.
+- Later (FreeCAD MCP): TechDraw tools, so an agent can make drawing sheets with views and dimensions.
+- Later (FreeCAD MCP): hand edits to the furniture boards should flow back into the design through the engine. Today a furniture change redraws the boards and replaces them.
+- Later (FreeCAD MCP): decide whether a removed piece's id may be given to a new piece. An agent still holding the old id could otherwise change the wrong piece.
+- Later (FreeCAD MCP): Mac and Linux builds of the add-on and the bridge, and a listing in FreeCAD's Addon Manager.
+- Later (FreeCAD MCP): an auth token for the HTTP server. It listens on loopback only and checks Host and Origin, but any program on the computer can connect.
 
 ## One change from the design
 

@@ -110,7 +110,7 @@
 
 ### Task 6: Docs
 
-- [ ] README: what Joinwright is now (an MCP server for FreeCAD, with furniture tools), install, connecting over HTTP (Claude Code: `claude mcp add --transport http joinwright http://127.0.0.1:47652/mcp`) and over stdio through the bridge (Claude Desktop config), the tool table, a sample session. Roadmap: plan 1H done, 1G continues on top, notes for later (Sketcher and PartDesign tools, TechDraw, hand edits back into the furniture design, Mac and Linux, Addon Manager). Commit "Document Joinwright as FreeCAD's MCP server".
+- [x] README: what Joinwright is now (an MCP server for FreeCAD, with furniture tools), install, connecting over HTTP (Claude Code: `claude mcp add --transport http joinwright http://127.0.0.1:47652/mcp`) and over stdio through the bridge (Claude Desktop config), the tool table, a sample session. Roadmap: plan 1H done, 1G continues on top, notes for later (Sketcher and PartDesign tools, TechDraw, hand edits back into the furniture design, Mac and Linux, Addon Manager). Commit "Document Joinwright as FreeCAD's MCP server".
 
 ## After the tasks
 

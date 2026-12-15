@@ -1,117 +1,177 @@
 # Joinwright
 
-Joinwright is a free, open-source, AI-driven furniture CAD written in Rust, for anyone who designs and builds furniture to measure. You describe a piece of furniture to an AI assistant, and Joinwright turns that description into an exact, validated design with a cut list, a hardware list, part labels and IKEA-style step-by-step assembly instructions.
+Joinwright is an MCP server for [FreeCAD](https://www.freecad.org). It lets any AI agent work in the FreeCAD document you have open: make and change shapes, measure them, export them and look at the 3D view. On top of that it has furniture tools. An agent can ask for a carcass with shelves, a plinth and doors and get real FreeCAD parts, with every hole, groove and fitting placed by Joinwright's engine, plus the cut list and the hardware list.
+
+It is free, open source and written in Rust. FreeCAD stays the CAD program; Joinwright is how an agent uses it, and how it gets furniture right.
 
 ## Status
 
-Phase 1 is under way. Its first building block, plan 1A, is done:
+Phase 1 is under way. Done so far:
 
-- Exact lengths in whole micrometers, with no floating point.
-- A validated catalog of sheet materials, edge banding, fittings and joinery rules.
-- The furniture model: parts, connections, pieces and letter labels.
-- A parametric carcass template: sides, top and bottom, an open, grooved or applied back, fixed shelves, and adjustable shelves on a 32 mm pin grid.
-- A project file that stores only decisions and regenerates every part on load.
-- A cut list with edge banding deduction and CSV export.
+- **1A, 1B1 and 1B2: the furniture engine.**
+  - Exact lengths in whole micrometers, and a validated catalog.
+  - A parametric carcass template, with joinery compiled into exact holes and grooves on the 32 mm grid.
+  - Checks for overlapping parts, colliding holes, oversized panels and loose parts.
+  - A cut list and a hardware list.
+- **1D and 1C:** the first MCP server and the first FreeCAD add-on.
+- **1H: Joinwright as FreeCAD's MCP server.** The server runs inside FreeCAD, the agent works in the open document, and the furniture design is saved in that document.
+- **1G, in progress: more furniture.** Carcasses can stand on a plinth or legs and carry doors on cup hinges. Drawers and handles come next.
 
-Plan 1B1 is done too: every connection compiles into exact holes and grooves on the 32 mm grid (cam and dowel, confirmat, back screws, back grooves, shelf pins), the template rejects boards and screws that don't suit their fittings, and a hardware list is counted from the drilled holes.
+The build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md). The design of the FreeCAD server is in [docs/design/2026-12-15-freecad-mcp.md](docs/design/2026-12-15-freecad-mcp.md).
 
-Plan 1B2 adds the validators and the command engine. Every design is checked for parts that overlap, holes that run into each other or into a groove, panels larger than their sheet and parts that aren't joined, and each problem has a stable code. Every change goes through one engine that rebuilds, compiles and checks the whole project, keeps it with undo and redo, or rejects it with every problem listed and the design left untouched. The carcass template also refuses shelves set so close that their panels or fittings clash.
+## Install
 
-Plan 1D adds the MCP server, so any AI client can now design with Joinwright: read the catalog, add and change carcasses, see every refused change explained with a code, undo and redo, and get the cut list, the hardware list and the project file. See [Use it with an AI](#use-it-with-an-ai) below.
+Joinwright is a FreeCAD add-on for Windows. I test it with FreeCAD 26.3.
 
-Plan 1C puts Joinwright in FreeCAD. An add-on, written in Rust, shows the design live: every board, hole and groove appears in a FreeCAD document as the AI works, labeled the way the cut list labels it, and each redraw is one undo step. See [Use it in FreeCAD](#use-it-in-freecad) below.
+**From a release zip:** unzip it into the `Mod` folder of your FreeCAD, so you get `Mod/Joinwright` with `InitGui.py`, `joinwright_freecad.pyd` and `joinwright-mcp.exe` in it. Then start FreeCAD.
 
-Next come more kinds of furniture (doors, drawers, plinths, tables, wardrobes and kitchens), the assembly planner and the instruction booklets. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
-
-## Building
-
-```
-cargo test --workspace
-```
-
-On Windows this needs the MSVC Rust toolchain and the Visual Studio C++ Build Tools.
-
-## Use it in FreeCAD
-
-Joinwright runs inside [FreeCAD](https://www.freecad.org) 1.1 or later. Build and install the add-on into your FreeCAD folder:
+**From source:** build it and install it into your FreeCAD folder:
 
 ```
 cargo xtask freecad-install --freecad "D:/FreeCAD"
 ```
 
-That builds the add-on module and the MCP server and copies both into `Mod/Joinwright` in that folder. Start FreeCAD and the Report view says which design file it is showing: `Documents/Joinwright/design.json` in your home folder, or the file named by the `JOINWRIGHT_DESIGN` environment variable.
+That builds the add-on module and the bridge and copies them into `Mod/Joinwright`. On Windows this needs the MSVC Rust toolchain and the Visual Studio C++ Build Tools.
 
-Then connect your AI app to the server that came with the add-on, saving to that same file:
+When FreeCAD starts, its Report view says where agents can connect:
+
+```
+Joinwright: agents can connect at http://127.0.0.1:47652/mcp
+```
+
+## Connect an agent
+
+**Over HTTP**, point the client at that address. This works for Claude Code, Cursor, VS Code and other clients that speak Streamable HTTP. For Claude Code:
+
+```
+claude mcp add --transport http joinwright http://127.0.0.1:47652/mcp
+```
+
+**Over stdio**, use the bridge that came with the add-on. This is for Claude Desktop and other clients that start a program. The bridge speaks stdio to the client and passes every call on to FreeCAD:
 
 ```json
 {
   "mcpServers": {
     "joinwright": {
-      "command": "D:/FreeCAD/Mod/Joinwright/joinwright-mcp.exe",
-      "args": ["--project", "C:/Users/you/Documents/Joinwright/design.json"]
+      "command": "D:/FreeCAD/Mod/Joinwright/joinwright-mcp.exe"
     }
   }
 }
 ```
 
-Ask for a piece of furniture and watch the "Joinwright" document in FreeCAD. Each piece is a group and each board is named the way the cut list names it, such as "A side". The boards are drawn from the design, so change them by asking the AI; editing them by hand in FreeCAD comes later. From there FreeCAD's own tools take over: measure, section, make TechDraw sheets or export STEP.
+- **FreeCAD not running:** the bridge still lists the tools. A tool call fails with a message telling the agent to ask you to start FreeCAD. Once you do, the next call works.
+- **FreeCAD restarted:** the bridge reconnects by itself.
+- **Port changed:** add `"args": ["--url", "http://127.0.0.1:PORT/mcp"]`.
 
-`cargo xtask freecad-check --freecad "D:/FreeCAD"` installs the add-on and runs its self test inside headless FreeCAD.
+### Settings
 
-All of the add-on is Rust except `InitGui.py`, the two lines FreeCAD needs to load any add-on.
+Set these in the environment FreeCAD starts in:
 
-## Use it with an AI
+| Variable | What it does |
+|---|---|
+| `JOINWRIGHT_PORT` | The port the server listens on. The default is 47652. |
+| `JOINWRIGHT_ALLOW_PYTHON=1` | Turns on `run_python`, which runs any Python inside FreeCAD. |
 
-Build the server once:
+`run_python` is off by default because it can do anything you can. It can read and delete your files, reach the network, and change any document without the checks the other tools make. Turn it on only for an agent you trust.
 
-```
-cargo build --release -p joinwright-mcp
-```
+### Without the window
 
-That gives `target/release/joinwright-mcp` (`joinwright-mcp.exe` on Windows). It speaks MCP over stdio by default, which is what desktop AI apps expect. With `--project PATH` it loads that project file if it exists and saves it after every kept change, so nothing is lost when the app closes.
-
-For apps that read an `mcpServers` config (Claude Desktop, Cursor and others):
-
-```json
-{
-  "mcpServers": {
-    "joinwright": {
-      "command": "C:/path/to/joinwright/target/release/joinwright-mcp.exe",
-      "args": ["--project", "C:/path/to/my-kitchen.json"]
-    }
-  }
-}
-```
-
-For Claude Code:
+On a server or in tests, run the same server in headless FreeCAD:
 
 ```
-claude mcp add joinwright -- C:/path/to/joinwright-mcp.exe --project C:/path/to/my-kitchen.json
+FreeCADCmd -c "import joinwright_freecad; joinwright_freecad.serve()"
 ```
 
-For clients that connect over HTTP, run `joinwright-mcp --http` and point them at `http://127.0.0.1:8765/mcp`. It only listens on this computer, because it has no login yet; `--http 127.0.0.1:9000` picks another port.
+It prints where agents connect and serves until you stop it with Ctrl+C. Everything works except `view_image`, which needs a 3D view.
+
+## Tools
+
+Every tool that works on a document takes the document's `name`, as `list_documents` or `new_document` returns it. Lengths are in millimeters and angles in degrees.
+
+**Documents**
 
 | Tool | What it does |
 |---|---|
-| `get_catalog` | Materials, edge bands, fittings and rules, with the ids the other tools take |
-| `add_carcass`, `update_carcass` | Add a carcass, or change one by its piece id |
+| `list_documents` | The open documents, each with its name, label, file, unsaved changes and number of objects |
+| `new_document`, `open_document` | Make a document, or open an `.FCStd` file |
+| `save_document` | Save to where the document came from, or to a new path |
+| `close_document` | Close a document. If it has unsaved changes, closing is refused unless the agent asks to discard them |
+
+**Looking at a model**
+
+| Tool | What it does |
+|---|---|
+| `list_objects` | Every object: name, label, type, group, visibility and bounding box |
+| `get_object` | One object's properties, placement, bounding box, volume and area |
+| `measure` | One object's size, or the distance between two objects |
+| `view_image` | A picture of the 3D view from a named direction, which the agent can see. Only with FreeCAD's window |
+
+**Making and changing shapes**
+
+| Tool | What it does |
+|---|---|
+| `create_shape` | A parametric box, cylinder, sphere, cone or torus, with a label and placement |
+| `extrude_profile` | A closed outline of points on a plane, extruded to a height |
+| `boolean` | Cut, fuse or common of objects, kept parametric |
+| `fillet`, `chamfer` | Round or bevel the edges of a shape, all of them or chosen by edge number |
+| `set_placement` | Move and turn an object |
+| `set_property` | Change a simple property: a number, length, angle, text, true or false, vector, color or placement |
+| `delete_objects` | Remove objects. When a boolean or fillet goes, the objects it was made from are shown again |
+| `export` | STEP, IGES, STL, OBJ or BREP of a document or some of its objects |
+| `undo`, `redo`, `recompute` | FreeCAD's own undo and redo, and a recompute |
+| `run_python` | Run Python inside FreeCAD. Off unless you turn it on |
+
+**Furniture**
+
+| Tool | What it does |
+|---|---|
+| `get_catalog` | Materials, edge bands, fittings and rules, with the ids the other furniture tools take |
+| `add_carcass`, `update_carcass` | Add a carcass, or change one by its piece id: size, material, back, shelves, plinth or legs, and doors |
 | `rename_piece`, `remove_piece` | Rename or remove a piece |
-| `undo`, `redo` | Step through the history |
 | `get_design` | Every piece and part with its label, size and position |
 | `get_cut_list`, `get_hardware_list` | What to cut and what fittings to buy, as rows and CSV |
-| `export_project`, `import_project` | Get or replace the whole project file |
+| `export_project`, `import_project` | Get or replace the whole furniture design as JSON |
 
-Every change is rebuilt and checked before it's kept. A refused change comes back with a code, a message and the list of problems, and the design stays as it was, so the AI can correct itself. Lengths are millimeters, as numbers or strings, exact to a micrometer.
+The furniture design lives in the document itself:
 
-Something to try: "Design an 800 mm wide, 2 m tall, 300 mm deep bookcase in white melamine with a grooved back, a fixed shelf at 1 m and two adjustable shelves, then give me the cut list and the hardware list."
+- A group labelled "Joinwright" holds the design. Each piece is a group of boards, named the way the cut list names them, such as "A side".
+- Saving the FreeCAD file saves the design, and opening the file brings it back.
+- The boards are drawn from the design, so a furniture change redraws them and replaces any hand edits to those boards. The rest of the document is never touched.
 
-## How it will work
+## How it keeps your work safe
 
-- **The AI never does geometry.** It states intent, such as "a 1200 wide bookcase in 18 mm white melamine with a grooved back". A deterministic Rust engine computes every dimension, every hole and every assembly step.
-- **Every change is validated.** Collisions, edge distances, sheet sizes, hardware fit and shelf sag will be checked on every edit. A change that breaks a rule is rejected with a clear explanation, so the AI can correct itself.
-- **Any MCP client works.** Claude, ChatGPT, Cursor, VS Code, Gemini CLI and others will drive Joinwright through its MCP server.
-- **FreeCAD shows the design live.** You watch the piece build up in FreeCAD as the AI works. Later you will also adjust it by hand there, and hand edits will go through the same checks as AI edits.
-- **Exact geometry, all in Rust.** Lengths are stored as integer micrometers. Phase 1 parts are boards with holes and grooves, so meshes and line drawings are computed in Rust; a full geometry kernel only comes in later for curved solid wood.
+- **One undo step per change.** Every tool call that changes a document is one FreeCAD transaction. Its name starts with "Joinwright: " and then says what the call did. One Ctrl+Z takes it back, whether you press it or the agent calls `undo`.
+- **Failed changes roll back.** Some changes FreeCAD refuses. Others would leave another object failing to compute, such as shrinking a box under its fillet. Either way the change is undone, and the error names what would break. The document stays as it was.
+- **It waits while you edit.** You might be in the middle of an edit in FreeCAD, such as an open task panel. Then every change, undo and redo is refused with `USER_EDITING`, and the agent is told to ask you to finish or cancel it.
+- **It never undoes your edits.** The agent's `undo` and `redo` only take back steps the agent made. If the next step is yours, it is refused, and the agent is told to ask you.
+- **Exports never lose a file.** An export is written beside the target first and then moved into its place, so a failed export leaves the old file as it was. Paths must be on this computer's own drives, not network shares.
+- **Only the furniture tools change the design.** `set_property` can't write the stored design, so the design never gets out of step with the engine's checks.
+- **Loopback only, with no login.** The server listens only on 127.0.0.1. It checks the Host and Origin of every request, so web pages can't reach it. It has no password or token yet, so any program running on this computer can connect and change your open documents.
+
+## A sample session
+
+I ask: "Make a 120 by 80 by 10 mm mounting plate with rounded edges and a 20 mm hole in the middle. Then put an 800 mm wide, 2 m tall, 300 mm deep bookcase in white melamine next to it, on a plinth, with two doors. Show me, then give me the cut list."
+
+The agent:
+
+1. calls `new_document`, then `create_shape` for the plate and for a cylinder, `boolean` to cut the hole and `fillet` to round the edges;
+2. calls `get_catalog`, then `add_carcass` with the size, material, plinth and doors. The bookcase appears in the same document, every hole and groove included;
+3. calls `view_image` from the isometric direction and checks the picture;
+4. calls `get_cut_list` and gives me the boards to cut, then calls `save_document` once I'm happy.
+
+If I don't like the doors, I can ask for a change or press Ctrl+Z in FreeCAD. Either way, the doors go in one step.
+
+## How it works
+
+- **The server runs inside FreeCAD.**
+  - The add-on is a Rust module that FreeCAD loads. `InitGui.py` holds the two lines FreeCAD needs to load any add-on.
+  - The module starts the MCP server on a background thread.
+  - FreeCAD's API may only be used from FreeCAD's main thread, so every tool call becomes a job that the main thread runs.
+- **The AI never does furniture geometry.** It states what it wants, such as "a 1200 wide bookcase in 18 mm white melamine with a grooved back". The Rust engine computes every dimension and every hole and checks the result. A change that breaks a rule is refused with a code and a list of every problem, so the agent can correct itself.
+- **Exact geometry.** Furniture lengths are whole micrometers. Solid geometry, drawings and STEP export come from FreeCAD.
+- **Tested two ways.**
+  - `cargo test --workspace` tests every tool's logic against a fake FreeCAD.
+  - `cargo xtask freecad-check --freecad "D:/FreeCAD"` installs the add-on and runs a scripted MCP session against it in headless FreeCAD.
 
 ## Planned outputs
 
