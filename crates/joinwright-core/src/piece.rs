@@ -188,6 +188,10 @@ mod tests {
             Role::Plinth,
             Role::Door,
             Role::DrawerFront,
+            Role::DrawerSide,
+            Role::DrawerBoxFront,
+            Role::DrawerBoxBack,
+            Role::DrawerBottom,
         ] {
             assert_eq!(serde_json::to_value(role).unwrap(), role.as_str());
         }

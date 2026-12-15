@@ -172,3 +172,58 @@ fn doors_pass_every_check() {
         }),
     );
 }
+
+#[test]
+fn drawers_pass_every_check() {
+    let mut engine = Engine::new(Catalog::builtin());
+    let left = json!({ "type": "door", "doors": { "hinged": "left" } });
+    let drawer = json!({ "type": "drawer" });
+    add(
+        &mut engine,
+        "Reference kitchen box",
+        kitchen(json!({ "fronts": doors(json!([
+            left,
+            { "type": "drawer", "height": "140" }
+        ])) })),
+    );
+    add(
+        &mut engine,
+        "Kitchen drawers",
+        kitchen(json!({ "width": "800", "fronts": doors(json!([drawer, drawer, drawer])) })),
+    );
+    add(
+        &mut engine,
+        "Door under drawers with a shelf",
+        kitchen(json!({
+            "fixed_shelves": ["350"],
+            "fronts": doors(json!([
+                { "type": "door", "doors": { "hinged": "pair" }, "height": "400" },
+                drawer,
+                drawer
+            ]))
+        })),
+    );
+    add(
+        &mut engine,
+        "Reference chest",
+        chest(json!({ "fronts": doors(json!([drawer, drawer, drawer, drawer])) })),
+    );
+    add(
+        &mut engine,
+        "Even confirmat chest",
+        chest(json!({
+            "connector": { "type": "confirmat", "screw": "confirmat-7x50" },
+            "top_bottom": "over_sides",
+            "back": { "style": "applied", "material": "hdf-3", "screw": "screw-3.5x16" },
+            "fronts": {
+                "split": "even",
+                "sections": [drawer, drawer, drawer, { "type": "drawer", "runner": "runner-ball-300" }]
+            }
+        })),
+    );
+    add(
+        &mut engine,
+        "Wide chest",
+        chest(json!({ "width": "1200", "fronts": doors(json!([drawer, drawer])) })),
+    );
+}

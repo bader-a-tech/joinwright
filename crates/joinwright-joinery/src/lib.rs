@@ -6,7 +6,9 @@ mod frame;
 mod panels;
 mod stations;
 
-pub use fittings::{HingeError, KeepOut, LegError, hinge, legs};
+pub use fittings::{
+    FrontScrewError, HingeError, KeepOut, LegError, front_screws, hinge, legs, runner,
+};
 pub use frame::{FrameError, JointFrame, edge_to_face, facing};
 pub use panels::{back_groove, shelf_pins};
 pub use stations::{TooShort, dowels, stations};
@@ -391,7 +393,22 @@ fn place(
                 }
             })?
         }
-        Joint::Runner { .. } | Joint::FrontScrews { .. } | Joint::Handle { .. } => {
+        Joint::Runner { runner } => {
+            let HardwareKind::Runner(spec) = hardware(catalog, id, runner)? else {
+                return Err(wrong_kind(id, runner, "runner"));
+            };
+            fittings::runner(id, host, guest, spec).map_err(bad_frame)?
+        }
+        Joint::FrontScrews { screw } => {
+            let HardwareKind::Screw(spec) = hardware(catalog, id, screw)? else {
+                return Err(wrong_kind(id, screw, "screw"));
+            };
+            fittings::front_screws(id, host, guest, spec).map_err(|e| match e {
+                FrontScrewError::NotTouching => bad_frame(FrameError::NotTouching),
+                FrontScrewError::TooShort => screw_too_short(),
+            })?
+        }
+        Joint::Handle { .. } => {
             return Err(JoineryError::NotYetSupported {
                 connection: id,
                 joint: connection.joint.name(),

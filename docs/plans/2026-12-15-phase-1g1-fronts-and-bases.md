@@ -140,14 +140,14 @@ No behavior change for existing designs; this is what makes the later tasks safe
 
 **Files:** `template/fronts.rs`, `part.rs` (`DrawerSide`, `DrawerBoxFront`, `DrawerBoxBack`, `DrawerBottom`), `joinery/src/fittings.rs` (`runner`, `front_screws`), tests.
 
-- [ ] **Step 1: Tests** on the reference kitchen:
+- [x] **Step 1: Tests** on the reference kitchen:
   - The drawer front is x 1.5 to 598.5, z 728.5 to 868.5. The runner chosen is `runner-ball-500`. The box parts: sides x 30.5 to 46.5 and 553.5 to 569.5, y 0 to 500, z 733.5 to 838.5; box front x 46.5 to 553.5, y 0 to 16; back y 484 to 500; the bottom is `hdf-3` in grooves in all four box parts (`BackGroove` joints), its underside `drawer_bottom_setback` (10) above the box underside, widened toward the box's middle.
   - Box sides take the box front and back with `confirmat-7x50`. The drawer front is joined to the box front by `FrontScrews` with `screw-3.5x25`: clearance through the box front, pilots 9 deep into the drawer front, two screws 50 in from each end of the box front at its mid height, and a third in the middle when the box front is longer than 600.
   - Runner holes: in each carcass side's inside face at y 37, 261, 453 and z 756 (733.5 + 22.5), 3 across 10 deep; in each box side's outer face at y 35 and 419, same z, 2.5 across 10 deep.
   - Refusals: a named runner longer than the depth allows; a box lower than the runner's `min_box_height`; a fixed or adjustable shelf inside a drawer's box height; a drawer narrower than `min_front_size`.
   - The chest: four drawers, each with its own box; the boxes don't collide; the hardware list counts 8 runners, 4 × 4 confirmats for the boxes, and the front screws.
-- [ ] **Step 2: Implement.** Box height rule: from `max(front low, top face of the bottom) + drawer_box_bottom_clearance` to `min(front high − drawer_box_top_clearance, underside of the top − drawer_box_bottom_clearance)`. The runner is the longest catalog runner whose length is at most the shelf depth minus `drawer_rear_clearance`, unless the section names one. `Runner` joints: host the carcass side, guest the box side. Labels: each drawer's front, then its box parts (side, side, front, back, bottom), bottom drawer first.
-- [ ] **Step 3:** Gates, commit "Fit drawers on runners".
+- [x] **Step 2: Implement.** Box height rule: from `max(front low, top face of the bottom) + drawer_box_bottom_clearance` to `min(front high − drawer_box_top_clearance, underside of the top − drawer_box_bottom_clearance)`. The runner is the longest catalog runner whose length is at most the shelf depth minus `drawer_rear_clearance`, unless the section names one. `Runner` joints: host the carcass side, guest the box side. Labels: each drawer's front, then its box parts (side, side, front, back, bottom), bottom drawer first.
+- [x] **Step 3:** Gates, commit "Fit drawers on runners".
 
 ### Task 6: Handles
 

@@ -77,6 +77,11 @@ impl Builder {
             .collect();
     }
 
+    /// Takes every edge band off `part`. Drawer box parts are left plain.
+    pub(super) fn unband(&mut self, part: PartId) {
+        self.parts[part.0 as usize].edge_banding.clear();
+    }
+
     pub(super) fn connect(&mut self, host: PartId, guest: PartId, joint: Joint) {
         let id = ConnectionId(self.connections.len() as u32);
         self.connections.push(Connection {

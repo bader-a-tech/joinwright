@@ -184,7 +184,6 @@ pub(super) fn build(
     check_back_fits(&back, p, t, rules)?;
     check_board_fits(p, t, catalog)?;
     let base = base::layout(p, t, catalog)?;
-    let front_layout = fronts::check(p, base.bottom(), catalog)?;
 
     let (w, h, d) = (p.width, p.height, p.depth);
     let zero = Length::ZERO;
@@ -258,6 +257,19 @@ pub(super) fn build(
     }
     check_shelf_room(p, t, &panels, pin_hole, catalog)?;
     check_housings_open(p, t, floor + (h - floor) / 2, &panels, catalog)?;
+    let interior = fronts::Interior {
+        zone_low: bottom_z,
+        bottom_top: bottom_z + t,
+        top_underside: h - t,
+        bottom_reach: match p.top_bottom {
+            TopBottomStyle::OverSides => fitting_reach(&p.connector, t, catalog)?.into_end,
+            TopBottomStyle::BetweenSides => Length::ZERO,
+        },
+        board: t,
+        shelf_depth,
+        shelves: fixed.iter().chain(&snapped).copied().collect(),
+    };
+    let front_layout = fronts::check(p, &interior, catalog)?;
 
     let mut b = Builder::new(id, name, p.front_edge_band.clone());
 
@@ -421,7 +433,7 @@ pub(super) fn build(
     }
 
     if let Some(layout) = &front_layout {
-        fronts::add(&mut b, layout, w, [left, right], rules);
+        fronts::add(&mut b, layout, w, t, [left, right], rules);
     }
 
     Ok(b.finish())

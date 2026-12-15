@@ -363,12 +363,7 @@ fn a_door_needs_room_for_its_hinges_and_a_thick_enough_board() {
 }
 
 #[test]
-fn drawers_and_handles_wait_for_a_later_build() {
-    let params = kitchen(vec![door(Doors::Left, None), drawer(Some(mm(140)))]);
-    let error = build(&params).unwrap_err();
-    assert_eq!(error, TemplateError::NotYetSupported { feature: "drawers" });
-    assert!(error.to_string().contains("drawers"), "{error}");
-
+fn handles_wait_for_a_later_build() {
     let mut params = kitchen(vec![door(Doors::Left, None)]);
     params.fronts.as_mut().unwrap().handle = Some(HardwareId::new("handle-bar-128"));
     assert_eq!(

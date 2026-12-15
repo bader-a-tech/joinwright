@@ -186,6 +186,43 @@ pub enum TemplateError {
         thickness: Length,
         min: Length,
     },
+    #[error(
+        "runner {runner:?} is {length} mm long, but the carcass leaves {max} mm for a runner behind the front; name a shorter runner or leave runner out"
+    )]
+    RunnerTooLong {
+        runner: String,
+        length: Length,
+        max: Length,
+    },
+    #[error(
+        "the carcass leaves {max} mm for a drawer runner, but the shortest runner in the catalog is {shortest} mm; make the carcass deeper"
+    )]
+    NoRunnerFits { max: Length, shortest: Length },
+    #[error(
+        "the box of drawer {index} (counting from 0 at the bottom) would be {height} mm high, below the {min} mm its runner and connectors need; make the drawer front taller"
+    )]
+    DrawerBoxTooLow {
+        index: usize,
+        height: Length,
+        min: Length,
+    },
+    #[error(
+        "a shelf at {shelf} mm is inside the box of drawer {index} (counting from 0 at the bottom), which runs from {low} to {high} mm; move the shelf below or above the box"
+    )]
+    ShelfInDrawer {
+        index: usize,
+        shelf: Length,
+        low: Length,
+        high: Length,
+    },
+    #[error(
+        "drawer {index} (counting from 0 at the bottom) is {width} mm wide, too narrow for its box and front screws; make the carcass wide enough for a front of at least {min} mm"
+    )]
+    DrawerTooNarrow {
+        index: usize,
+        width: Length,
+        min: Length,
+    },
     #[error("this build can't make {feature} yet; leave them out for now")]
     NotYetSupported { feature: &'static str },
 }

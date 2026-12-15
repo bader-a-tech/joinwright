@@ -210,46 +210,29 @@ fn a_group_follows_only_the_joints_that_hold_the_box_together() {
 }
 
 #[test]
-fn the_new_joints_are_not_compiled_yet() {
+fn handles_are_not_compiled_yet() {
     let (name, params) = &carcasses()[0];
-    for (joint, tag) in [
-        (
-            Joint::Runner {
-                runner: HardwareId::new("runner-ball-500"),
-            },
-            "runner",
-        ),
-        (
-            Joint::FrontScrews {
-                screw: HardwareId::new("screw-3.5x25"),
-            },
-            "front_screws",
-        ),
-        (
-            Joint::Handle {
-                handle: HardwareId::new("handle-bar-128"),
-            },
-            "handle",
-        ),
-    ] {
-        let mut piece = built(name, params);
-        let id = ConnectionId(piece.connections.len() as u32);
-        piece.connections.push(Connection {
-            id,
-            host: PartId(0),
-            guest: PartId(0),
-            joint,
-        });
-        let error = compile(&piece, &Catalog::builtin()).unwrap_err();
-        assert_eq!(
-            error,
-            JoineryError::NotYetSupported {
-                connection: id,
-                joint: tag
-            }
-        );
-        assert!(error.to_string().contains(tag), "{error}");
-    }
+    let joint = Joint::Handle {
+        handle: HardwareId::new("handle-bar-128"),
+    };
+    let tag = "handle";
+    let mut piece = built(name, params);
+    let id = ConnectionId(piece.connections.len() as u32);
+    piece.connections.push(Connection {
+        id,
+        host: PartId(0),
+        guest: PartId(0),
+        joint,
+    });
+    let error = compile(&piece, &Catalog::builtin()).unwrap_err();
+    assert_eq!(
+        error,
+        JoineryError::NotYetSupported {
+            connection: id,
+            joint: tag
+        }
+    );
+    assert!(error.to_string().contains(tag), "{error}");
 }
 
 fn center_of(bounds: &Aabb) -> Vec3 {

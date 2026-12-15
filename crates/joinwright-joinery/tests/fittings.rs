@@ -434,3 +434,154 @@ fn a_hinge_with_no_clear_row_is_refused() {
         "{error}"
     );
 }
+
+fn drawer_section(height: Option<Length>) -> joinwright_core::template::Section {
+    joinwright_core::template::Section::Drawer {
+        height,
+        runner: None,
+    }
+}
+
+/// The reference kitchen unit without handles: a door with a 140 mm drawer above.
+fn reference_kitchen() -> CarcassParams {
+    door_on_kitchen(vec![left_door(None), drawer_section(Some(mm(140)))])
+}
+
+fn holes_of(
+    piece: &Piece,
+    label: &str,
+    kind: HoleKind,
+) -> Vec<(Vec3, Direction, Length, Length, bool)> {
+    holes(piece, label, kind)
+        .into_iter()
+        .map(|h| (h.entry, h.direction, h.diameter, h.depth, h.through))
+        .collect()
+}
+
+#[test]
+fn runners_are_screwed_to_the_carcass_and_the_box_sides() {
+    let piece = compiled(&reference_kitchen());
+    let carcass = |x: i64, direction: Direction| {
+        [37, 261, 453]
+            .map(|y| {
+                (
+                    Vec3::new(mm(x), mm(y), mm(756)),
+                    direction,
+                    mm(3),
+                    mm(10),
+                    false,
+                )
+            })
+            .to_vec()
+    };
+    assert_eq!(
+        holes_of(&piece, "A", HoleKind::RunnerCarcass),
+        carcass(18, Direction::NegX)
+    );
+    assert_eq!(
+        holes_of(&piece, "B", HoleKind::RunnerCarcass),
+        carcass(582, Direction::PosX)
+    );
+    let box_side = |x: i64, direction: Direction| {
+        [35, 419]
+            .map(|y| {
+                (
+                    Vec3::new(tenth(x), mm(y), mm(756)),
+                    direction,
+                    tenth(25),
+                    mm(10),
+                    false,
+                )
+            })
+            .to_vec()
+    };
+    assert_eq!(
+        holes_of(&piece, "I", HoleKind::RunnerBox),
+        box_side(305, Direction::PosX)
+    );
+    assert_eq!(
+        holes_of(&piece, "J", HoleKind::RunnerBox),
+        box_side(5695, Direction::NegX)
+    );
+    assert_eq!(quantity(&piece, "runner-ball-500"), 2);
+}
+
+#[test]
+fn the_front_is_screwed_on_from_inside_the_box() {
+    let piece = compiled(&reference_kitchen());
+    let at = |x: i64, y: i64| Vec3::new(tenth(x), mm(y), mm(786));
+    assert_eq!(
+        holes_of(&piece, "K", HoleKind::ScrewClearance),
+        vec![
+            (at(965, 16), Direction::NegY, tenth(35), mm(16), true),
+            (at(5035, 16), Direction::NegY, tenth(35), mm(16), true)
+        ]
+    );
+    assert_eq!(
+        holes_of(&piece, "H", HoleKind::ScrewPilot),
+        vec![
+            (at(965, 0), Direction::NegY, mm(2), mm(9), false),
+            (at(5035, 0), Direction::NegY, mm(2), mm(9), false)
+        ]
+    );
+    assert_eq!(quantity(&piece, "screw-3.5x25"), 2);
+
+    // A box front over 600 long gets a third screw in the middle.
+    let mut wide = reference_kitchen();
+    wide.width = mm(800);
+    let piece = compiled(&wide);
+    let xs: Vec<Length> = holes(&piece, "H", HoleKind::ScrewPilot)
+        .iter()
+        .map(|h| h.entry.x)
+        .collect();
+    assert_eq!(xs, vec![tenth(965), mm(400), tenth(7035)]);
+}
+
+#[test]
+fn the_box_bottom_sits_in_grooves_widened_toward_the_box_middle() {
+    let piece = compiled(&reference_kitchen());
+    let grooves: Vec<_> = piece
+        .part_by_label("I")
+        .unwrap()
+        .features
+        .iter()
+        .filter_map(|f| match f {
+            Feature::Groove(g) => Some(g.region),
+            Feature::Hole(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        grooves,
+        vec![joinwright_core::geometry::Aabb::from_corners(
+            Vec3::new(tenth(385), mm(8), tenth(7435)),
+            Vec3::new(tenth(465), mm(492), tenth(7475))
+        )]
+    );
+    assert_eq!(quantity(&piece, "confirmat-7x50"), 4);
+    assert_eq!(quantity(&piece, "hinge-110"), 2);
+}
+
+#[test]
+fn the_chest_counts_its_drawer_fittings() {
+    use joinwright_core::template::Section;
+    let mut params = chest();
+    params.fronts = door_on_kitchen(vec![
+        drawer_section(None),
+        drawer_section(None),
+        drawer_section(None),
+        drawer_section(None),
+    ])
+    .fronts;
+    let piece = compiled(&params);
+    assert!(matches!(
+        params.fronts.as_ref().unwrap().sections[0],
+        Section::Drawer { .. }
+    ));
+    assert_eq!(quantity(&piece, "runner-ball-400"), 8);
+    // Every chest box is at least 112 tall, so each of its four joints takes two
+    // confirmats, 37 in from each end; the 105 tall kitchen box takes one.
+    assert_eq!(quantity(&piece, "confirmat-7x50"), 32);
+    // Each box front is 707 long, so it takes three screws.
+    assert_eq!(quantity(&piece, "screw-3.5x25"), 12);
+    assert_eq!(quantity(&piece, "leg-adjustable-100"), 4);
+}

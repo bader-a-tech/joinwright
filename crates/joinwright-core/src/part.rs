@@ -27,6 +27,14 @@ pub enum Role {
     Door,
     /// The front of a drawer.
     DrawerFront,
+    /// A side of a drawer box, which carries the runner.
+    DrawerSide,
+    /// The front of a drawer box, between its sides, behind the drawer front.
+    DrawerBoxFront,
+    /// The back of a drawer box, between its sides.
+    DrawerBoxBack,
+    /// The bottom of a drawer box, in grooves in the four box parts.
+    DrawerBottom,
 }
 
 impl Role {
@@ -42,6 +50,10 @@ impl Role {
             Role::Plinth => "plinth",
             Role::Door => "door",
             Role::DrawerFront => "drawer_front",
+            Role::DrawerSide => "drawer_side",
+            Role::DrawerBoxFront => "drawer_box_front",
+            Role::DrawerBoxBack => "drawer_box_back",
+            Role::DrawerBottom => "drawer_bottom",
         }
     }
 }

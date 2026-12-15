@@ -84,7 +84,9 @@ pub enum Section {
         #[serde(default)]
         height: Option<Length>,
     },
-    /// A drawer. This build can't make drawers yet and refuses one.
+    /// A drawer: a front screwed to a box on a pair of runners. The box is made of the
+    /// catalog's drawer box board, with a bottom in grooves, and stands clear of the
+    /// front by its top and bottom clearances.
     Drawer {
         /// Height of the front in millimeters. Leave it out to share the space left.
         #[serde(default)]
@@ -201,30 +203,70 @@ pub fn layout(
         .collect())
 }
 
+/// How far in from each end of a drawer box front its two front screws go. A box
+/// front longer than [`MIDDLE_SCREW_FROM`] gets a third screw in the middle.
+pub const FRONT_SCREW_INSET: Length = Length::mm(50);
+
+/// The box front length above which a drawer front gets a third screw.
+pub const MIDDLE_SCREW_FROM: Length = Length::mm(600);
+
+/// The inside of a carcass, as fronts and drawers see it.
+pub(super) struct Interior {
+    /// Where the fronts start: the top of the base, or the floor.
+    pub zone_low: Length,
+    /// The top face of the bottom panel.
+    pub bottom_top: Length,
+    /// The underside of the top panel.
+    pub top_underside: Length,
+    /// How far the bottom's connectors reach up into the sides above the bottom's top
+    /// face: nothing when the bottom sits between the sides, and the depth of the
+    /// pilot or cam housing in the sides' ends when it runs under them.
+    pub bottom_reach: Length,
+    /// The board thickness of the carcass.
+    pub board: Length,
+    /// How deep a shelf, and so a drawer, can reach from the front.
+    pub shelf_depth: Length,
+    /// Every fixed and adjustable shelf, as the height of its underside.
+    pub shelves: Vec<Length>,
+}
+
+/// A drawer's box, checked.
+struct DrawerBox {
+    runner: HardwareId,
+    length: Length,
+    /// The gap the runner takes on each side of the box.
+    clearance: Length,
+    low: Length,
+    high: Length,
+}
+
+enum Planned {
+    Door { doors: Doors, slot: FrontSlot },
+    Drawer { slot: FrontSlot, inside: DrawerBox },
+}
+
 /// Checked fronts, ready to build.
 pub(super) struct FrontsLayout {
     material: MaterialId,
     thickness: Length,
     band: Option<EdgeBandId>,
     hinge: HardwareId,
-    fronts: Vec<(Section, FrontSlot)>,
+    box_material: MaterialId,
+    box_board: Length,
+    bottom_material: MaterialId,
+    bottom_board: Length,
+    fronts: Vec<Planned>,
 }
 
-/// Checks the fronts of `p` and lays them out from `zone_low` to the top.
+/// Checks the fronts of `p` and lays them out from the top of the base to the top.
 pub(super) fn check(
     p: &CarcassParams,
-    zone_low: Length,
+    inside: &Interior,
     catalog: &Catalog,
 ) -> Result<Option<FrontsLayout>, TemplateError> {
     let Some(f) = &p.fronts else {
         return Ok(None);
     };
-    if f.sections
-        .iter()
-        .any(|s| matches!(s, Section::Drawer { .. }))
-    {
-        return Err(TemplateError::NotYetSupported { feature: "drawers" });
-    }
     if f.handle.is_some() {
         return Err(TemplateError::NotYetSupported { feature: "handles" });
     }
@@ -241,29 +283,49 @@ pub(super) fn check(
         .hinge
         .clone()
         .unwrap_or_else(|| HardwareId::new("hinge-110"));
-    let HardwareKind::Hinge(spec) = hardware_kind(&hinge, catalog, "hinge")? else {
-        unreachable!("hardware_kind already checked the kind");
-    };
-    if thickness < spec.min_door_thickness {
-        return Err(TemplateError::DoorTooThin {
-            hinge: hinge.0.clone(),
-            thickness,
-            min: spec.min_door_thickness,
-        });
-    }
-    let slots = layout(zone_low, p.height, &f.sections, f.split, rules)?;
-    for (index, slot) in slots.iter().enumerate() {
-        let height = slot.high - slot.low;
-        let Some(count) = rules.hinge_count(height) else {
-            return Err(TemplateError::DoorTooTall {
-                index,
-                height,
-                max: rules.tallest_hinged_door(),
-            });
+    let has_doors = f.sections.iter().any(|s| matches!(s, Section::Door { .. }));
+    if has_doors {
+        let HardwareKind::Hinge(spec) = hardware_kind(&hinge, catalog, "hinge")? else {
+            unreachable!("hardware_kind already checked the kind");
         };
-        let min = min_hinged_height(count, rules);
-        if height < min {
-            return Err(TemplateError::DoorTooShortForHinges { index, height, min });
+        if thickness < spec.min_door_thickness {
+            return Err(TemplateError::DoorTooThin {
+                hinge: hinge.0.clone(),
+                thickness,
+                min: spec.min_door_thickness,
+            });
+        }
+    }
+    let box_board = material_thickness(&rules.drawer_box_material, catalog)?;
+    let bottom_board = material_thickness(&rules.drawer_bottom_material, catalog)?;
+
+    let slots = layout(inside.zone_low, p.height, &f.sections, f.split, rules)?;
+    let mut fronts = Vec::new();
+    for (index, (section, slot)) in f.sections.iter().zip(slots).enumerate() {
+        let height = slot.high - slot.low;
+        match section {
+            Section::Door { doors, .. } => {
+                let Some(count) = rules.hinge_count(height) else {
+                    return Err(TemplateError::DoorTooTall {
+                        index,
+                        height,
+                        max: rules.tallest_hinged_door(),
+                    });
+                };
+                let min = min_hinged_height(count, rules);
+                if height < min {
+                    return Err(TemplateError::DoorTooShortForHinges { index, height, min });
+                }
+                fronts.push(Planned::Door {
+                    doors: *doors,
+                    slot,
+                });
+            }
+            Section::Drawer { runner, .. } => {
+                let inside =
+                    drawer_box(index, slot, runner.as_ref(), p, inside, box_board, catalog)?;
+                fronts.push(Planned::Drawer { slot, inside });
+            }
         }
     }
     Ok(Some(FrontsLayout {
@@ -271,8 +333,106 @@ pub(super) fn check(
         thickness,
         band,
         hinge,
-        fronts: f.sections.iter().cloned().zip(slots).collect(),
+        box_material: rules.drawer_box_material.clone(),
+        box_board,
+        bottom_material: rules.drawer_bottom_material.clone(),
+        bottom_board,
+        fronts,
     }))
+}
+
+/// Checks the box behind drawer `index`, whose front fills `slot`.
+fn drawer_box(
+    index: usize,
+    slot: FrontSlot,
+    named: Option<&HardwareId>,
+    p: &CarcassParams,
+    inside: &Interior,
+    box_board: Length,
+    catalog: &Catalog,
+) -> Result<DrawerBox, TemplateError> {
+    let rules = &catalog.rules;
+    let max = inside.shelf_depth - rules.drawer_rear_clearance;
+    let (runner, spec) = match named {
+        Some(id) => {
+            let HardwareKind::Runner(spec) = hardware_kind(id, catalog, "runner")? else {
+                unreachable!("hardware_kind already checked the kind");
+            };
+            if spec.length > max {
+                return Err(TemplateError::RunnerTooLong {
+                    runner: id.0.clone(),
+                    length: spec.length,
+                    max,
+                });
+            }
+            (id.clone(), spec)
+        }
+        None => {
+            let runners = catalog.hardware.iter().filter_map(|h| match &h.kind {
+                HardwareKind::Runner(spec) => Some((&h.id, spec)),
+                _ => None,
+            });
+            let shortest = runners
+                .clone()
+                .map(|(_, spec)| spec.length)
+                .min()
+                .unwrap_or(Length::ZERO);
+            let (id, spec) = runners
+                .filter(|(_, spec)| spec.length <= max)
+                .max_by_key(|(_, spec)| spec.length)
+                .ok_or(TemplateError::NoRunnerFits { max, shortest })?;
+            (id.clone(), spec)
+        }
+    };
+
+    // The lowest box is raised, if it must be, so its runner holes stay clear of the
+    // bottom's connectors in the sides.
+    let clear = inside.bottom_top
+        + inside.bottom_reach
+        + rules.min_material_behind_hole
+        + spec.carcass_hole_diameter / 2
+        - spec.hole_height;
+    let low = (slot.low.max(inside.bottom_top) + rules.drawer_box_bottom_clearance).max(clear);
+    let high = (slot.high - rules.drawer_box_top_clearance)
+        .min(inside.top_underside - rules.drawer_box_bottom_clearance);
+    let min = spec.min_box_height.max(rules.system32_front_setback * 2);
+    if high - low < min {
+        return Err(TemplateError::DrawerBoxTooLow {
+            index,
+            height: high - low,
+            min,
+        });
+    }
+    if let Some(&shelf) = inside
+        .shelves
+        .iter()
+        .find(|&&z| z < high && low < z + inside.board)
+    {
+        return Err(TemplateError::ShelfInDrawer {
+            index,
+            shelf,
+            low,
+            high,
+        });
+    }
+
+    // The box front sits between the box sides, inside the runners.
+    let spare = inside.board * 2 + spec.side_clearance * 2 + box_board * 2;
+    let shortest_front = FRONT_SCREW_INSET * 2 + rules.system32_pitch;
+    let width = p.width - rules.front_gap;
+    let min = rules
+        .min_front_size
+        .max(shortest_front + spare - rules.front_gap);
+    if width < min {
+        return Err(TemplateError::DrawerTooNarrow { index, width, min });
+    }
+    Ok(DrawerBox {
+        runner,
+        length: spec.length,
+        clearance: spec.side_clearance,
+        low,
+        high,
+    })
 }
 
 /// The lowest door that fits `count` hinges: one `hinge_end_distance` from each end
@@ -281,47 +441,163 @@ fn min_hinged_height(count: u32, rules: &Rules) -> Length {
     rules.hinge_end_distance * 2 + rules.system32_pitch * 2 * i64::from(count.max(2) - 1)
 }
 
-/// Adds the fronts, bottom up, to a carcass `width` wide whose left and right sides
-/// are `sides`.
+/// Adds the fronts, bottom up, to a carcass `width` wide with boards `board` thick,
+/// whose left and right sides are `sides`. Each door comes with its hinge joint, and
+/// each drawer front with its box: side, side, front, back and bottom.
 pub(super) fn add(
     b: &mut Builder,
     layout: &FrontsLayout,
     width: Length,
+    board: Length,
     sides: [PartId; 2],
     rules: &Rules,
 ) {
     let half = rules.front_gap / 2;
     let y0 = -layout.thickness;
-    let hinge = Joint::Hinge {
-        hinge: layout.hinge.clone(),
+    let [left, right] = sides;
+    let front = |b: &mut Builder, role: Role, x0: Length, x1: Length, slot: &FrontSlot| {
+        let part = b.panel(
+            role,
+            &layout.material,
+            Vec3::new(x0, y0, slot.low),
+            Vec3::new(x1, Length::ZERO, slot.high),
+            Axis::Y,
+            Some(Axis::Z),
+        );
+        if let Some(band) = &layout.band {
+            b.band_all_edges(part, band);
+        }
+        part
     };
-    for (section, slot) in &layout.fronts {
-        let Section::Door { doors, .. } = section else {
-            unreachable!("check refuses drawers");
-        };
-        let middle = width / 2;
-        let [left, right] = sides;
-        let leaves: Vec<(Length, Length, PartId)> = match doors {
-            Doors::Left => vec![(half, width - half, left)],
-            Doors::Right => vec![(half, width - half, right)],
-            Doors::Pair => vec![
-                (half, middle - half, left),
-                (middle + half, width - half, right),
-            ],
-        };
-        for (x0, x1, side) in leaves {
-            let door = b.panel(
-                Role::Door,
-                &layout.material,
-                Vec3::new(x0, y0, slot.low),
-                Vec3::new(x1, Length::ZERO, slot.high),
-                Axis::Y,
-                Some(Axis::Z),
-            );
-            if let Some(band) = &layout.band {
-                b.band_all_edges(door, band);
+    for planned in &layout.fronts {
+        match planned {
+            Planned::Door { doors, slot } => {
+                let middle = width / 2;
+                let leaves: Vec<(Length, Length, PartId)> = match doors {
+                    Doors::Left => vec![(half, width - half, left)],
+                    Doors::Right => vec![(half, width - half, right)],
+                    Doors::Pair => vec![
+                        (half, middle - half, left),
+                        (middle + half, width - half, right),
+                    ],
+                };
+                for (x0, x1, side) in leaves {
+                    let door = front(b, Role::Door, x0, x1, slot);
+                    b.connect(
+                        side,
+                        door,
+                        Joint::Hinge {
+                            hinge: layout.hinge.clone(),
+                        },
+                    );
+                }
             }
-            b.connect(side, door, hinge.clone());
+            Planned::Drawer { slot, inside } => {
+                let drawer = front(b, Role::DrawerFront, half, width - half, slot);
+                add_box(b, layout, inside, drawer, width, board, sides, rules);
+            }
         }
     }
+}
+
+/// Adds the box behind `drawer` and its joints: runners to the carcass sides,
+/// confirmats between the box parts, the bottom in grooves and the front screws.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the box needs the whole carcass around it"
+)]
+fn add_box(
+    b: &mut Builder,
+    layout: &FrontsLayout,
+    inside: &DrawerBox,
+    drawer: PartId,
+    width: Length,
+    board: Length,
+    sides: [PartId; 2],
+    rules: &Rules,
+) {
+    let zero = Length::ZERO;
+    let (low, high) = (inside.low, inside.high);
+    let bt = layout.box_board;
+    let x0 = board + inside.clearance;
+    let x1 = width - board - inside.clearance;
+    let length = inside.length;
+    let mat = &layout.box_material;
+    let plain = |b: &mut Builder, role, min: Vec3, max: Vec3, thick, grain| {
+        let part = b.panel(role, mat, min, max, thick, Some(grain));
+        b.unband(part);
+        part
+    };
+    let left = plain(
+        b,
+        Role::DrawerSide,
+        Vec3::new(x0, zero, low),
+        Vec3::new(x0 + bt, length, high),
+        Axis::X,
+        Axis::Y,
+    );
+    let right = plain(
+        b,
+        Role::DrawerSide,
+        Vec3::new(x1 - bt, zero, low),
+        Vec3::new(x1, length, high),
+        Axis::X,
+        Axis::Y,
+    );
+    let box_front = plain(
+        b,
+        Role::DrawerBoxFront,
+        Vec3::new(x0 + bt, zero, low),
+        Vec3::new(x1 - bt, bt, high),
+        Axis::Y,
+        Axis::X,
+    );
+    let box_back = plain(
+        b,
+        Role::DrawerBoxBack,
+        Vec3::new(x0 + bt, length - bt, low),
+        Vec3::new(x1 - bt, length, high),
+        Axis::Y,
+        Axis::X,
+    );
+    let reach = rules.back_groove_depth - rules.back_panel_clearance;
+    let floor = low + rules.drawer_bottom_setback;
+    let bottom = b.panel(
+        Role::DrawerBottom,
+        &layout.bottom_material,
+        Vec3::new(x0 + bt - reach, bt - reach, floor),
+        Vec3::new(
+            x1 - bt + reach,
+            length - bt + reach,
+            floor + layout.bottom_board,
+        ),
+        Axis::Z,
+        None,
+    );
+    b.unband(bottom);
+
+    let [carcass_left, carcass_right] = sides;
+    let runner = Joint::Runner {
+        runner: inside.runner.clone(),
+    };
+    b.connect(carcass_left, left, runner.clone());
+    b.connect(carcass_right, right, runner);
+    let confirmat = Joint::Confirmat {
+        screw: rules.drawer_box_screw.clone(),
+    };
+    for side in [left, right] {
+        for end in [box_front, box_back] {
+            b.connect(side, end, confirmat.clone());
+        }
+    }
+    for host in [left, right, box_front, box_back] {
+        b.connect(host, bottom, Joint::BackGroove);
+    }
+    b.connect(
+        box_front,
+        drawer,
+        Joint::FrontScrews {
+            screw: rules.drawer_front_screw.clone(),
+        },
+    );
 }

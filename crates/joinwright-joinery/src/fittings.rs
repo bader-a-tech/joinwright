@@ -1,13 +1,14 @@
 //! Fittings that hang on one part or join a front to the carcass: legs, hinges,
 //! runners, front screws and handles.
 
-use crate::{Placed, blind, drill};
+use crate::{FrameError, Placed, blind, drill, through};
 use joinwright_core::catalog::Rules;
 use joinwright_core::connection::ConnectionId;
 use joinwright_core::feature::HoleKind;
 use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
-use joinwright_core::hardware::{HingeSpec, LegSpec};
+use joinwright_core::hardware::{HingeSpec, LegSpec, RunnerSpec, ScrewSpec};
 use joinwright_core::part::Part;
+use joinwright_core::template::fronts::{FRONT_SCREW_INSET, MIDDLE_SCREW_FROM};
 use joinwright_core::units::Length;
 
 /// Where a set of legs can't go.
@@ -260,4 +261,122 @@ impl std::fmt::Display for HingeError {
             ),
         }
     }
+}
+
+/// The runner screw holes for connection `connection`: in `carcass`'s inside face and
+/// in `drawer`'s outer face, the box side it carries. Hole positions are measured back
+/// from the front of the box side, at `hole_height` above its underside.
+pub fn runner(
+    connection: ConnectionId,
+    carcass: &Part,
+    drawer: &Part,
+    spec: &RunnerSpec,
+) -> Result<Vec<Placed>, FrameError> {
+    let on_left = center_x(carcass) < center_x(drawer);
+    let apart = if on_left {
+        carcass.bounds.max.x <= drawer.bounds.min.x
+    } else {
+        drawer.bounds.max.x <= carcass.bounds.min.x
+    };
+    if !apart {
+        return Err(FrameError::Overlapping);
+    }
+    let (carcass_face, into_carcass, box_face, into_box) = if on_left {
+        (
+            carcass.bounds.max.x,
+            Direction::NegX,
+            drawer.bounds.min.x,
+            Direction::PosX,
+        )
+    } else {
+        (
+            carcass.bounds.min.x,
+            Direction::PosX,
+            drawer.bounds.max.x,
+            Direction::NegX,
+        )
+    };
+    let front = drawer.bounds.min.y;
+    let z = drawer.bounds.min.z + spec.hole_height;
+    let carcass_bore = blind(
+        HoleKind::RunnerCarcass,
+        spec.carcass_hole_diameter,
+        spec.carcass_hole_depth,
+    );
+    let box_bore = blind(
+        HoleKind::RunnerBox,
+        spec.box_hole_diameter,
+        spec.box_hole_depth,
+    );
+    let mut placed = Vec::new();
+    for &y in &spec.carcass_holes {
+        let entry = Vec3::new(carcass_face, front + y, z);
+        placed.push(drill(
+            connection,
+            carcass.id,
+            entry,
+            into_carcass,
+            carcass_bore,
+        ));
+    }
+    for &y in &spec.box_holes {
+        let entry = Vec3::new(box_face, front + y, z);
+        placed.push(drill(connection, drawer.id, entry, into_box, box_bore));
+    }
+    Ok(placed)
+}
+
+/// Why a drawer front can't be screwed to its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrontScrewError {
+    /// The drawer front's back face doesn't lie on the box front.
+    NotTouching,
+    /// The screw doesn't reach through the box front.
+    TooShort,
+}
+
+/// The screws that hold `front`, the drawer front, to `box_front` for connection
+/// `connection`, driven from inside the box: a clearance hole right through the box
+/// front and a pilot into the drawer front's back face. Two screws go
+/// [`FRONT_SCREW_INSET`] in from the ends of the box front at its mid height, and a
+/// third in the middle when the box front is longer than [`MIDDLE_SCREW_FROM`].
+pub fn front_screws(
+    connection: ConnectionId,
+    box_front: &Part,
+    front: &Part,
+    spec: &ScrewSpec,
+) -> Result<Vec<Placed>, FrontScrewError> {
+    if front.bounds.max.y != box_front.bounds.min.y {
+        return Err(FrontScrewError::NotTouching);
+    }
+    let thickness = box_front.bounds.extent(Axis::Y);
+    if spec.length <= thickness {
+        return Err(FrontScrewError::TooShort);
+    }
+    let b = &box_front.bounds;
+    let z = b.min.z + b.extent(Axis::Z) / 2;
+    let mut xs = vec![b.min.x + FRONT_SCREW_INSET, b.max.x - FRONT_SCREW_INSET];
+    if b.extent(Axis::X) > MIDDLE_SCREW_FROM {
+        xs.insert(1, center_x(box_front));
+    }
+    let clearance = through(HoleKind::ScrewClearance, spec.diameter, thickness);
+    let pilot = blind(
+        HoleKind::ScrewPilot,
+        spec.pilot_diameter,
+        spec.length - thickness,
+    );
+    let mut placed = Vec::new();
+    for x in xs {
+        let inside = Vec3::new(x, b.max.y, z);
+        placed.push(drill(
+            connection,
+            box_front.id,
+            inside,
+            Direction::NegY,
+            clearance,
+        ));
+        let back = Vec3::new(x, front.bounds.max.y, z);
+        placed.push(drill(connection, front.id, back, Direction::NegY, pilot));
+    }
+    Ok(placed)
 }
