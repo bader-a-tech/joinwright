@@ -1,6 +1,6 @@
 # Joinwright for FreeCAD Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Ask any AI for a piece of furniture and watch it appear, live, in FreeCAD, with every board, hole and groove exactly where the Joinwright engine put it.
 
@@ -58,7 +58,7 @@ Hand edits in FreeCAD don't flow back to the design in this plan. The drawn boar
 - Modify: `Cargo.toml` (workspace members and `joinwright-scene` in `[workspace.dependencies]`)
 - Test: `crates/joinwright-scene/tests/scene.rs`
 
-- [ ] **Step 1: Create the crate**
+- [x] **Step 1: Create the crate**
 
 `crates/joinwright-scene/Cargo.toml`:
 
@@ -94,7 +94,7 @@ pub use scene::{Block, Cut, Group, OVERCUT, PIECE_GAP_MM, Scene, Solid, build};
 
 Add `"crates/joinwright-scene"` to `members` and `joinwright-scene = { path = "crates/joinwright-scene" }` to `[workspace.dependencies]` in the root `Cargo.toml`.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `crates/joinwright-scene/tests/scene.rs`:
 
@@ -232,12 +232,12 @@ fn an_empty_design_is_an_empty_scene() {
 
 The import paths (`joinwright_core::template::...`, `joinwright_core::hardware::HardwareId`, `joinwright_core::material::...`) follow `crates/joinwright-engine/tests/engine.rs`; copy that file's `use` lines if any path differs.
 
-- [ ] **Step 3: Run them and watch them fail**
+- [x] **Step 3: Run them and watch them fail**
 
 Run: `cargo test -p joinwright-scene`
 Expected: FAIL to compile with "unresolved import `joinwright_scene::Cut`" (the module is empty).
 
-- [ ] **Step 4: Write the scene**
+- [x] **Step 4: Write the scene**
 
 `crates/joinwright-scene/src/scene.rs`:
 
@@ -405,12 +405,12 @@ fn ascii(label: &str) -> String {
 
 If `MaterialId` has no `Display`, use its accessor for the id text (check `crates/joinwright-core/src/material.rs`). If `Piece::bounds` or `Aabb::size` differ in name, use what `crates/joinwright-core/src/piece.rs` and `geometry.rs` provide; both exist today.
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
 Run: `cargo test -p joinwright-scene`
 Expected: PASS, 5 tests. If the groove test finds the groove in a different part, pick the part whose role is `Side` explicitly rather than `solids[0]`.
 
-- [ ] **Step 6: Gates and commit**
+- [x] **Step 6: Gates and commit**
 
 Run: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace --all-features`
 Expected: all pass.
@@ -429,7 +429,7 @@ git commit -m "Turn a design into a drawable scene"
 - Modify: `crates/joinwright-scene/src/lib.rs`
 - Test: `crates/joinwright-scene/tests/watch.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `crates/joinwright-scene/tests/watch.rs`:
 
@@ -500,12 +500,12 @@ fn the_default_path_is_in_documents_unless_overridden() {
 }
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 Run: `cargo test -p joinwright-scene --test watch`
 Expected: FAIL to compile, "could not find `watch` in `joinwright_scene`".
 
-- [ ] **Step 3: Write the watcher**
+- [x] **Step 3: Write the watcher**
 
 Add `pub mod watch;` to `crates/joinwright-scene/src/lib.rs`.
 
@@ -614,12 +614,12 @@ pub fn design_path_from_env() -> PathBuf {
 
 `Catalog` must be `Clone`; it is today (the engine clones it). If `PathBuf::join` produces backslashes on Windows, compare in the test with `PathBuf::from("C:/Users/someone").join("Documents").join("Joinwright").join("design.json")` instead of the literal.
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cargo test -p joinwright-scene`
 Expected: PASS, 9 tests.
 
-- [ ] **Step 5: Gates and commit**
+- [x] **Step 5: Gates and commit**
 
 Run the three gates as in Task 1.
 
@@ -638,11 +638,11 @@ git commit -m "Watch the design file and rebuild the scene"
 - Create: `xtask/Cargo.toml`, `xtask/src/main.rs`, `.cargo/config.toml`
 - Modify: `Cargo.toml` (members `crates/joinwright-freecad` and `xtask`, `pyo3` in workspace dependencies)
 
-- [ ] **Step 1: Check the PyO3 API once**
+- [x] **Step 1: Check the PyO3 API once**
 
 Read https://pyo3.rs/v0.30.1/building-and-distribution.html and the 0.30 migration guide for: the `abi3-py311` feature, whether `extension-module` is still needed on Windows, `Python::attach`, `Bound`, `PyModule::import`, `wrap_pyfunction!`, and `PyOnceLock` (or `GILOnceCell`). The code below uses those names; adjust to what 0.30.1 actually exports, and note any change in the report.
 
-- [ ] **Step 2: Create the crate**
+- [x] **Step 2: Create the crate**
 
 Root `Cargo.toml`: add `"crates/joinwright-freecad"` and `"xtask"` to `members`, and to `[workspace.dependencies]`:
 
@@ -686,7 +686,7 @@ workspace = true
 
 `unsafe_code = "forbid"` stays: PyO3's macros generate their unsafe code inside PyO3, and the module itself needs none. If a macro expansion trips the lint, add `#![allow(unsafe_code)]` only in `lib.rs` with a comment naming the macro, and say so in the report.
 
-- [ ] **Step 3: Write the drawing code**
+- [x] **Step 3: Write the drawing code**
 
 `crates/joinwright-freecad/src/draw.rs`:
 
@@ -806,7 +806,7 @@ fn make_cut<'py>(app: &Bound<'py, PyModule>, part: &Bound<'py, PyModule>, cut: &
 }
 ```
 
-- [ ] **Step 4: Write the module with `selftest`**
+- [x] **Step 4: Write the module with `selftest`**
 
 `crates/joinwright-freecad/src/lib.rs`:
 
@@ -878,7 +878,7 @@ fn joinwright_freecad(module: &Bound<'_, PyModule>) -> PyResult<()> {
 
 Add `serde = { workspace = true }` to the crate's dependencies for the `Deserialize` derive.
 
-- [ ] **Step 5: The add-on folder**
+- [x] **Step 5: The add-on folder**
 
 `addon/Joinwright/InitGui.py`, exactly two lines:
 
@@ -921,7 +921,7 @@ joinwright_freecad.install()
 </svg>
 ```
 
-- [ ] **Step 6: The xtask**
+- [x] **Step 6: The xtask**
 
 `.cargo/config.toml`:
 
@@ -1070,14 +1070,14 @@ fn check(freecad: &Path) -> Result<(), String> {
 
 The expected 8 boards are the 8 cut list rows of the reference bookcase from plan 1D (two sides, top, bottom, back, one fixed and two adjustable shelves). If the real count differs, take it from `engine.pieces()[0].parts.len()` in the scene test and use that, saying so in the report.
 
-- [ ] **Step 7: Build, install and check in FreeCAD**
+- [x] **Step 7: Build, install and check in FreeCAD**
 
 Run: `cargo xtask freecad-check --freecad D:\FreeCAD`
 Expected: `installed Joinwright into D:\FreeCAD\Mod\Joinwright`, then `FreeCAD drew 8 boards in N ms; side A volume ... mm3`, exit 0.
 
 `install()` isn't written yet, so the installed `InitGui.py` would fail in the GUI; that's fine until Task 4, because `FreeCADCmd` doesn't run `InitGui.py`. If the module fails to import, check with `dumpbin /dependents target\release\joinwright_freecad.dll` (from the VS developer prompt) that it depends only on `python3.dll` and system DLLs.
 
-- [ ] **Step 8: Gates and commit**
+- [x] **Step 8: Gates and commit**
 
 Run the three gates as in Task 1. `cargo test --workspace` builds the cdylib but runs no test binary for it.
 
@@ -1095,7 +1095,7 @@ git commit -m "Draw the design in FreeCAD from a Rust module"
 - Modify: `crates/joinwright-mcp/src/lib.rs` (create the project folder before saving), `crates/joinwright-mcp/tests/design.rs`
 - Modify: `xtask/src/main.rs` (copy `joinwright-mcp` into the add-on)
 
-- [ ] **Step 1: The server creates the design folder (test first)**
+- [x] **Step 1: The server creates the design folder (test first)**
 
 In `crates/joinwright-mcp/tests/design.rs` add:
 
@@ -1124,7 +1124,7 @@ if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
 
 Run it again: PASS.
 
-- [ ] **Step 2: `install()` and `tick()`**
+- [x] **Step 2: `install()` and `tick()`**
 
 Add to `crates/joinwright-freecad/src/lib.rs`:
 
@@ -1211,7 +1211,7 @@ module.add_function(wrap_pyfunction!(install, module)?)?;
 module.add_function(wrap_pyfunction!(tick, module)?)?;
 ```
 
-- [ ] **Step 3: Ship the server with the add-on**
+- [x] **Step 3: Ship the server with the add-on**
 
 In `xtask/src/main.rs` `install()`, after copying the module, also copy the server so one install gives both:
 
@@ -1220,7 +1220,7 @@ let server = if cfg!(windows) { "joinwright-mcp.exe" } else { "joinwright-mcp" }
 copy(&root.join("target/release").join(server), &target.join(server))?;
 ```
 
-- [ ] **Step 4: Check headless, then by hand in the GUI**
+- [x] **Step 4: Check headless, then by hand in the GUI**
 
 Run: `cargo xtask freecad-check --freecad D:\FreeCAD`. Expected: passes as in Task 3.
 
@@ -1234,7 +1234,7 @@ By hand (stop only processes you start, by id):
 
 Paste the Report view lines and describe the screenshot in the report.
 
-- [ ] **Step 5: Gates and commit**
+- [x] **Step 5: Gates and commit**
 
 ```
 git add crates/joinwright-freecad crates/joinwright-mcp xtask
@@ -1248,15 +1248,15 @@ git commit -m "Show the design live in FreeCAD"
 **Files:**
 - Modify: `README.md`, `docs/plans/2026-11-29-phase-1-roadmap.md`, this plan's checkboxes
 
-- [ ] **Step 1: README "Use it in FreeCAD" section**
+- [x] **Step 1: README "Use it in FreeCAD" section**
 
 Before "Use it with an AI", add a section in my voice: install FreeCAD 1.1 or later; build and install with `cargo xtask freecad-install --freecad <FreeCAD folder>`; restart FreeCAD; point the AI app at the server that comes with the add-on, `<FreeCAD folder>/Mod/Joinwright/joinwright-mcp.exe`, with `--project` set to `Documents/Joinwright/design.json` (the file FreeCAD watches); then ask for furniture and watch the "Joinwright" document. Update the status paragraph: plan 1C adds FreeCAD. Update "How it will work": FreeCAD shows the design live instead of my own desktop app.
 
-- [ ] **Step 2: Roadmap progress**
+- [x] **Step 2: Roadmap progress**
 
 "Progress: plans 1A, 1B1, 1B2, 1D and 1C are done." Add notes for later: hand edits in FreeCAD flowing back into the design; drawing only the pieces that changed instead of everything; publishing to the Addon Manager with a prebuilt module per platform, which needs CI builds for Windows, Linux and macOS (the Addon Manager doesn't pick binaries per platform, so the add-on must ship all of them or download the right one); a TechDraw sheet per board.
 
-- [ ] **Step 3: Tick this plan's checkboxes and commit**
+- [x] **Step 3: Tick this plan's checkboxes and commit**
 
 ```
 git add README.md docs/plans

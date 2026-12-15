@@ -19,7 +19,9 @@ Plan 1B2 adds the validators and the command engine. Every design is checked for
 
 Plan 1D adds the MCP server, so any AI client can now design with Joinwright: read the catalog, add and change carcasses, see every refused change explained with a code, undo and redo, and get the cut list, the hardware list and the project file. See [Use it with an AI](#use-it-with-an-ai) below.
 
-Next come drawings, the assembly planner, the instruction booklets and the desktop app. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
+Plan 1C puts Joinwright in FreeCAD. An add-on, written in Rust, shows the design live: every board, hole and groove appears in a FreeCAD document as the AI works, labeled the way the cut list labels it, and each redraw is one undo step. See [Use it in FreeCAD](#use-it-in-freecad) below.
+
+Next come more kinds of furniture (doors, drawers, plinths, tables, wardrobes and kitchens), the assembly planner and the instruction booklets. The approved design is in [docs/design/2026-11-29-joinwright-design.md](docs/design/2026-11-29-joinwright-design.md), and the build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md).
 
 ## Building
 
@@ -28,6 +30,35 @@ cargo test --workspace
 ```
 
 On Windows this needs the MSVC Rust toolchain and the Visual Studio C++ Build Tools.
+
+## Use it in FreeCAD
+
+Joinwright runs inside [FreeCAD](https://www.freecad.org) 1.1 or later. Build and install the add-on into your FreeCAD folder:
+
+```
+cargo xtask freecad-install --freecad "D:/FreeCAD"
+```
+
+That builds the add-on module and the MCP server and copies both into `Mod/Joinwright` in that folder. Start FreeCAD and the Report view says which design file it is showing: `Documents/Joinwright/design.json` in your home folder, or the file named by the `JOINWRIGHT_DESIGN` environment variable.
+
+Then connect your AI app to the server that came with the add-on, saving to that same file:
+
+```json
+{
+  "mcpServers": {
+    "joinwright": {
+      "command": "D:/FreeCAD/Mod/Joinwright/joinwright-mcp.exe",
+      "args": ["--project", "C:/Users/you/Documents/Joinwright/design.json"]
+    }
+  }
+}
+```
+
+Ask for a piece of furniture and watch the "Joinwright" document in FreeCAD. Each piece is a group and each board is named the way the cut list names it, such as "A side". The boards are drawn from the design, so change them by asking the AI; editing them by hand in FreeCAD comes later. From there FreeCAD's own tools take over: measure, section, make TechDraw sheets or export STEP.
+
+`cargo xtask freecad-check --freecad "D:/FreeCAD"` installs the add-on and runs its self test inside headless FreeCAD.
+
+All of the add-on is Rust except `InitGui.py`, the two lines FreeCAD needs to load any add-on.
 
 ## Use it with an AI
 
@@ -79,7 +110,7 @@ Something to try: "Design an 800 mm wide, 2 m tall, 300 mm deep bookcase in whit
 - **The AI never does geometry.** It states intent, such as "a 1200 wide bookcase in 18 mm white melamine with a grooved back". A deterministic Rust engine computes every dimension, every hole and every assembly step.
 - **Every change is validated.** Collisions, edge distances, sheet sizes, hardware fit and shelf sag will be checked on every edit. A change that breaks a rule is rejected with a clear explanation, so the AI can correct itself.
 - **Any MCP client works.** Claude, ChatGPT, Cursor, VS Code, Gemini CLI and others will drive Joinwright through its MCP server.
-- **A desktop app shows the design live.** You will watch the piece build up and adjust it by hand, and hand edits go through the same checks as AI edits.
+- **FreeCAD shows the design live.** You watch the piece build up in FreeCAD as the AI works. Later you will also adjust it by hand there, and hand edits will go through the same checks as AI edits.
 - **Exact geometry, all in Rust.** Lengths are stored as integer micrometers. Phase 1 parts are boards with holes and grooves, so meshes and line drawings are computed in Rust; a full geometry kernel only comes in later for curved solid wood.
 
 ## Planned outputs

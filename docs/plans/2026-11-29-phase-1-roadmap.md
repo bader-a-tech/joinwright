@@ -13,7 +13,7 @@ Phase 1 is too big for one implementation plan, so I split it into eight plans. 
 | 1E | Assembly planner | A checked, physically possible build order |
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
 
-Progress: plans 1A, 1B1, 1B2 and 1D are done. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening, shelf spacing and cam clearance checks in the template, engine limits and id rules), so the code is the source of truth where the two differ.
+Progress: plans 1A, 1B1, 1B2, 1D and 1C are done. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening, shelf spacing and cam clearance checks in the template, engine limits and id rules), so the code is the source of truth where the two differ.
 
 ## FreeCAD instead of an app of my own
 
@@ -47,6 +47,11 @@ The point of Joinwright is to design furniture with any AI inside a real open-so
 - Plan 1F: the cut list CSV only names the piece, so two pieces with the same name give identical rows; add a piece id column. Restrict catalog ids to `[a-z0-9._-]` so banding cells stay unambiguous. Decide the label alphabet (I and O read like 1 and 0) before label sheets exist, because changing it later renames parts. Consider banding for exposed rear and end edges.
 - Later: template behavior is not versioned, so a template change would regenerate old jobs differently under the same schema and catalog. Add a template version or golden cut lists to the migration policy. `Length` panics on overflow only because this workspace enables release overflow checks; switch to checked arithmetic before publishing crates.
 - Plan 1B1: joints carry no location. Joinery derives the host face, guest edge and connector positions from the two parts' boxes instead, and stores the result as features on the parts. If stored locations are ever needed, add them as `#[serde(default)]` fields so older JSON still loads.
+
+- Later (FreeCAD): hand edits in FreeCAD should flow back into the design through the engine, so they get the same checks as AI edits.
+- Later (FreeCAD): only changed pieces are redrawn, but a piece that only moved (because one before it got wider) is redrawn too. Draw each piece in its own frame and move it with FreeCAD's Placement, so a move costs nothing.
+- Later (FreeCAD): publishing to the Addon Manager needs a prebuilt module for Windows, Linux and macOS from CI. The Addon Manager doesn't pick binaries per platform, so the add-on has to ship all of them or fetch the right one on first start.
+- Later (FreeCAD): a TechDraw sheet per board, with its holes dimensioned, for the workshop.
 
 ## One change from the design
 
