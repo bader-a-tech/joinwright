@@ -7,6 +7,7 @@ use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
 use joinwright_core::part::{Part, Role};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Space between pieces laid out side by side.
 pub const PIECE_GAP: Length = Length::mm(300);
@@ -64,6 +65,49 @@ pub struct Solid {
     pub cuts: Vec<Cut>,
 }
 
+impl Solid {
+    /// The board's volume in cubic millimeters once its cuts are made, counting only the
+    /// part of each cut inside the board. Cuts that overlap each other are counted twice,
+    /// so this is a close estimate, not exact; it is for checking a drawing.
+    pub fn expected_volume(&self) -> f64 {
+        let board = &self.block;
+        let mut volume = board.size.iter().product::<f64>();
+        for cut in &self.cuts {
+            volume -= match cut {
+                Cut::Block(groove) => (0..3)
+                    .map(|i| {
+                        overlap(
+                            board,
+                            i,
+                            groove.origin[i],
+                            groove.origin[i] + groove.size[i],
+                        )
+                    })
+                    .product::<f64>(),
+                Cut::Cylinder {
+                    base,
+                    axis,
+                    radius,
+                    height,
+                } => {
+                    let i = (0..3).find(|&i| axis[i] != 0.0).unwrap_or(0);
+                    let end = base[i] + axis[i] * height;
+                    let inside = overlap(board, i, base[i].min(end), base[i].max(end));
+                    std::f64::consts::PI * radius * radius * inside
+                }
+            };
+        }
+        volume
+    }
+}
+
+/// How much of `low..high` along axis `i` lies within the board.
+fn overlap(board: &Block, i: usize, low: f64, high: f64) -> f64 {
+    let start = low.max(board.origin[i]);
+    let end = high.min(board.origin[i] + board.size[i]);
+    (end - start).max(0.0)
+}
+
 /// One piece of furniture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
@@ -73,6 +117,55 @@ pub struct Group {
     pub name: String,
     /// One per board, in the engine's part order.
     pub solids: Vec<Solid>,
+}
+
+impl Group {
+    /// A number that changes whenever anything drawn for this piece changes: its key,
+    /// name, labels, colors, boards or cuts, positions included. A viewer that stores it
+    /// can skip redrawing a piece whose fingerprint is the same. It is stable within one
+    /// build of this crate, not across versions, so store it only for the session.
+    pub fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.key.hash(&mut hasher);
+        self.name.hash(&mut hasher);
+        for solid in &self.solids {
+            solid.key.hash(&mut hasher);
+            solid.label.hash(&mut hasher);
+            solid.role.hash(&mut hasher);
+            solid.material.hash(&mut hasher);
+            for channel in [solid.color.0, solid.color.1, solid.color.2] {
+                channel.to_bits().hash(&mut hasher);
+            }
+            hash_block(&solid.block, &mut hasher);
+            solid.cuts.len().hash(&mut hasher);
+            for cut in &solid.cuts {
+                match cut {
+                    Cut::Cylinder {
+                        base,
+                        axis,
+                        radius,
+                        height,
+                    } => {
+                        0u8.hash(&mut hasher);
+                        for value in base.iter().chain(axis).chain([radius, height]) {
+                            value.to_bits().hash(&mut hasher);
+                        }
+                    }
+                    Cut::Block(block) => {
+                        1u8.hash(&mut hasher);
+                        hash_block(block, &mut hasher);
+                    }
+                }
+            }
+        }
+        hasher.finish()
+    }
+}
+
+fn hash_block(block: &Block, hasher: &mut DefaultHasher) {
+    for value in block.origin.iter().chain(&block.size) {
+        value.to_bits().hash(hasher);
+    }
 }
 
 /// Everything to draw for a design.

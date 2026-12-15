@@ -27,7 +27,11 @@ fn freecad_dir(args: &[String]) -> Result<PathBuf, String> {
         .iter()
         .position(|a| a == "--freecad")
         .ok_or("missing --freecad DIR")?;
-    let dir = PathBuf::from(args.get(at + 1).ok_or("--freecad needs a folder")?);
+    let value = args
+        .get(at + 1)
+        .filter(|value| !value.starts_with('-'))
+        .ok_or("--freecad needs a folder")?;
+    let dir = PathBuf::from(value);
     if !dir.join("bin").is_dir() {
         return Err(format!(
             "{} doesn't look like a FreeCAD folder (no bin)",
@@ -95,9 +99,13 @@ fn install(freecad: &Path) -> Result<PathBuf, String> {
         // module Python loads, not a program that embeds Python.
         .env("PYO3_BUILD_EXTENSION_MODULE", "1");
     let python = freecad_python(freecad);
-    if python.is_file() {
-        build.env("PYO3_PYTHON", &python);
+    if !python.is_file() {
+        return Err(format!(
+            "FreeCAD's Python isn't at {}; is this a complete FreeCAD folder?",
+            python.display()
+        ));
     }
+    build.env("PYO3_PYTHON", &python);
     run(&mut build)?;
     let target = freecad.join("Mod").join("Joinwright");
     let icons = target.join("Resources").join("icons");
@@ -130,11 +138,38 @@ fn install(freecad: &Path) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// Copies to a temporary name next to `to`, then renames it over `to`, so a failed copy
+/// never leaves half a file where FreeCAD would load it.
 fn copy(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::copy(from, to)
-        .map(|_| ())
-        .map_err(|e| format!("couldn't copy {} to {}: {e}", from.display(), to.display()))
+    let mut temporary = to.as_os_str().to_owned();
+    temporary.push(".new");
+    let temporary = PathBuf::from(temporary);
+    std::fs::copy(from, &temporary)
+        .and_then(|_| std::fs::rename(&temporary, to))
+        .map_err(|error| {
+            let _ = std::fs::remove_file(&temporary);
+            // Windows: 32 is "in use by another process", 5 is "access denied". Both
+            // mean FreeCAD or the server has the file open.
+            let busy = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 5));
+            let hint = if busy {
+                "; close FreeCAD and any running joinwright-mcp first"
+            } else {
+                ""
+            };
+            format!(
+                "couldn't copy {} to {}: {error}{hint}",
+                from.display(),
+                to.display()
+            )
+        })
 }
+
+/// Allowed difference between a board's drawn and expected volume. Overlapping cuts
+/// are counted twice in the expected volume, which stays well under this.
+const VOLUME_TOLERANCE: f64 = 0.005;
+
+/// The most material, in cubic millimeters, a cut may leave behind: rounding only.
+const LEFT_IN_CUT_MM3: f64 = 0.01;
 
 fn check(freecad: &Path) -> Result<(), String> {
     let target = install(freecad)?;
@@ -143,33 +178,55 @@ fn check(freecad: &Path) -> Result<(), String> {
     } else {
         "FreeCADCmd"
     });
-    // The one line of glue FreeCAD needs: put the add-on on the path, import, run.
-    let script = format!(
-        "import sys; sys.path.insert(0, r'{}'); import joinwright_freecad; print('JOINWRIGHT ' + joinwright_freecad.selftest())",
-        target.display()
-    );
-    let stdout = run(Command::new(&exe).args(["-c", &script]))?;
+    // The one line of glue FreeCAD needs: put the add-on on the path, import, run. The
+    // path comes in through the environment, so no quoting in it can break the line.
+    let script = "import os, sys; sys.path.insert(0, os.environ['JOINWRIGHT_ADDON_DIR']); import joinwright_freecad; print('JOINWRIGHT ' + joinwright_freecad.selftest())";
+    let stdout = run(Command::new(&exe)
+        .args(["-c", script])
+        .env("JOINWRIGHT_ADDON_DIR", &target))?;
     let line = stdout
         .lines()
         .find_map(|l| l.trim_end().strip_prefix("JOINWRIGHT "))
         .ok_or_else(|| format!("no self test result in FreeCAD's output:\n{stdout}"))?;
     let report: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
     let boards = report["boards"].as_u64().unwrap_or(0);
-    if boards != 8 || report["groups"] != 1 {
+    let volumes = report["volumes"]
+        .as_object()
+        .ok_or_else(|| format!("no volumes in {report}"))?;
+    if boards != 8 || report["groups"] != 1 || volumes.len() != 8 {
         return Err(format!("expected 8 boards in 1 group, got {report}"));
     }
-    // Side A is 18 x 300 x 2000 minus its holes and the back groove, so a little less
-    // than the full block, and clearly more than nothing.
-    let side = report["volumes"]["jw0_A"].as_f64().unwrap_or(0.0);
-    let full = 18.0 * 300.0 * 2000.0;
-    if !(side > 0.9 * full && side < full) {
-        return Err(format!(
-            "side A volume {side} is not just under {full}: holes didn't cut"
-        ));
+    // Every board must come out at the volume its block and cuts add up to, so a
+    // missing hole or groove anywhere fails the check.
+    let mut worst = 0.0_f64;
+    let mut most_left = 0.0_f64;
+    for (key, volume) in volumes {
+        let drawn = volume["drawn"].as_f64().unwrap_or(0.0);
+        let expected = volume["expected"].as_f64().unwrap_or(0.0);
+        let off = (drawn - expected).abs() / expected;
+        // A NaN (expected volume zero) fails too.
+        if off.is_nan() || off > VOLUME_TOLERANCE {
+            return Err(format!(
+                "board {key} is {drawn:.0} mm3 but should be about {expected:.0} mm3 ({:.2}% off): a cut is missing or wrong",
+                off * 100.0
+            ));
+        }
+        worst = worst.max(off);
+        // The volume alone can't see one missing dowel hole, so each cut is checked too:
+        // the board must have no material left inside it.
+        let left = volume["left_in_cuts"].as_f64().unwrap_or(f64::INFINITY);
+        if left > LEFT_IN_CUT_MM3 {
+            return Err(format!(
+                "board {key} still has {left:.3} mm3 inside one of its cuts: a hole or groove wasn't cut"
+            ));
+        }
+        most_left = most_left.max(left);
     }
     println!(
-        "FreeCAD drew {boards} boards in {} ms; side A volume {side:.0} mm3",
-        report["millis"]
+        "FreeCAD drew {boards} boards in {} ms; every board within {:.3}% of its expected volume, \
+         at most {most_left:.4} mm3 left inside any cut",
+        report["millis"],
+        worst * 100.0
     );
     Ok(())
 }

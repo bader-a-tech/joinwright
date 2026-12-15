@@ -3,7 +3,7 @@ mod common;
 use common::{assert_all_close, assert_close, engine_with};
 use joinwright_core::catalog::Catalog;
 use joinwright_core::connection::ConnectionId;
-use joinwright_core::feature::{Feature, Hole, HoleKind};
+use joinwright_core::feature::{Feature, Groove, Hole, HoleKind};
 use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
 use joinwright_core::material::MaterialId;
 use joinwright_core::part::{Part, PartId, Role};
@@ -200,4 +200,53 @@ fn every_key_in_a_design_is_unique() {
 fn an_empty_design_is_an_empty_scene() {
     let engine = Engine::new(Catalog::builtin());
     assert!(build(engine.pieces()).groups.is_empty());
+}
+
+#[test]
+fn the_expected_volume_takes_off_holes_inside_the_board() {
+    let full = 18.0 * 300.0 * 600.0;
+    let scene = build(&[board(0, vec![hole(18, 10, false), hole(18, 18, true)])]);
+    let hole_area = std::f64::consts::PI * 4.0 * 4.0;
+    // The overcut outside the board removes nothing, so only the depths count.
+    assert_close(
+        scene.groups[0].solids[0].expected_volume(),
+        full - hole_area * 10.0 - hole_area * 18.0,
+    );
+}
+
+#[test]
+fn the_expected_volume_takes_off_grooves_clipped_to_the_board() {
+    let groove = Feature::Groove(Groove {
+        connection: ConnectionId(0),
+        region: Aabb::from_corners(Vec3::mm(10, 280, 0), Vec3::mm(18, 283, 600)),
+    });
+    let scene = build(&[board(0, vec![groove])]);
+    assert_close(
+        scene.groups[0].solids[0].expected_volume(),
+        18.0 * 300.0 * 600.0 - 8.0 * 3.0 * 600.0,
+    );
+}
+
+#[test]
+fn a_fingerprint_changes_only_when_the_piece_does() {
+    let first = build(engine_with(&[800, 600]).pieces());
+    let again = build(engine_with(&[800, 600]).pieces());
+    let wider = build(engine_with(&[800, 700]).pieces());
+    assert_eq!(first.groups[0].fingerprint(), again.groups[0].fingerprint());
+    assert_eq!(first.groups[1].fingerprint(), again.groups[1].fingerprint());
+    // The first piece is untouched by the second one's change.
+    assert_eq!(first.groups[0].fingerprint(), wider.groups[0].fingerprint());
+    assert_ne!(first.groups[1].fingerprint(), wider.groups[1].fingerprint());
+    let mut renamed = first.groups[0].clone();
+    renamed.name.push('!');
+    assert_ne!(first.groups[0].fingerprint(), renamed.fingerprint());
+    let mut moved_hole = first.groups[0].clone();
+    if let Some(Cut::Cylinder { base, .. }) = moved_hole.solids[0]
+        .cuts
+        .iter_mut()
+        .find(|c| matches!(c, Cut::Cylinder { .. }))
+    {
+        base[1] += 0.001;
+    }
+    assert_ne!(first.groups[0].fingerprint(), moved_hole.fingerprint());
 }

@@ -9,7 +9,8 @@ use joinwright_core::catalog::Catalog;
 use joinwright_core::project::Project;
 use joinwright_engine::Engine;
 use std::fs::Metadata;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -47,8 +48,8 @@ pub struct DesignWatcher {
     missing_reported: bool,
     /// The last problem reported, so the same one isn't reported every poll.
     last_error: Option<String>,
-    /// A read that fails once may be the server replacing the file; twice is a problem.
-    read_failed: bool,
+    /// One failure to reach the file was let pass; the next is reported.
+    retried: bool,
 }
 
 impl DesignWatcher {
@@ -61,7 +62,7 @@ impl DesignWatcher {
             bytes: None,
             missing_reported: false,
             last_error: None,
-            read_failed: false,
+            retried: false,
         }
     }
 
@@ -78,49 +79,43 @@ impl DesignWatcher {
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 self.stamp = None;
                 self.last_error = None;
-                self.read_failed = false;
+                self.retried = false;
                 if self.missing_reported {
                     return Poll::Unchanged;
                 }
                 self.missing_reported = true;
                 return Poll::Missing;
             }
-            Err(error) => return self.problem(error.to_string()),
+            Err(error) => return self.retry_or_report(error),
         };
         self.missing_reported = false;
         if meta.is_dir() {
             return self.problem("this is a folder, not a design file".to_string());
         }
         if meta.len() > MAX_DESIGN_BYTES {
-            return self.problem(format!(
-                "the file is {} bytes, over the limit of {MAX_DESIGN_BYTES}",
-                meta.len()
-            ));
+            return self.too_big(meta.len());
         }
         let stamp = settled_stamp(&meta);
         if stamp.is_some() && self.stamp == stamp {
             return Poll::Unchanged;
         }
-        let bytes = match std::fs::read(&self.path) {
+        let bytes = match read_at_most(&self.path, MAX_DESIGN_BYTES) {
             Ok(bytes) => bytes,
-            Err(error) => {
-                // Windows refuses to open a file while it is being replaced, sometimes
-                // as "access denied", so every kind of failure gets one retry.
-                if !self.read_failed {
-                    self.read_failed = true;
-                    return Poll::Unchanged;
-                }
-                return self.problem(error.to_string());
-            }
+            Err(error) => return self.retry_or_report(error),
         };
-        self.read_failed = false;
+        self.retried = false;
+        // The file may have grown since the size check.
+        if bytes.len() as u64 > MAX_DESIGN_BYTES {
+            return self.too_big(bytes.len() as u64);
+        }
         self.stamp = stamp;
         if self.bytes.as_deref() == Some(&bytes[..]) {
             self.last_error = None;
             return Poll::Unchanged;
         }
-        let loaded = self.load(&bytes);
+        // Kept before loading, so a file that crashes the engine is reported only once.
         self.bytes = Some(bytes);
+        let loaded = self.load(self.bytes.as_deref().unwrap_or_default());
         match loaded {
             Ok(scene) => {
                 self.last_error = None;
@@ -132,6 +127,23 @@ impl DesignWatcher {
                 Poll::Invalid(message)
             }
         }
+    }
+
+    /// The first failure to reach the file may be the server replacing it: Windows
+    /// refuses to open a file mid-rename, sometimes as "access denied". So any error
+    /// gets one quiet retry on the next poll, and is reported if it happens again.
+    fn retry_or_report(&mut self, error: std::io::Error) -> Poll {
+        if !self.retried {
+            self.retried = true;
+            return Poll::Unchanged;
+        }
+        self.problem(error.to_string())
+    }
+
+    fn too_big(&mut self, len: u64) -> Poll {
+        self.problem(format!(
+            "the file is {len} bytes or more, over the limit of {MAX_DESIGN_BYTES}"
+        ))
     }
 
     /// Reports a problem with reaching the file, once until it changes or goes away.
@@ -156,12 +168,32 @@ impl DesignWatcher {
         // Some editors save UTF-8 with a byte order mark in front.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let project = Project::from_json(text).map_err(|error| error.to_string())?;
-        let mut engine = Engine::new(self.catalog.clone());
-        engine
-            .load(project)
-            .map_err(|rejection| rejection.to_string())?;
-        Ok(build(engine.pieces()))
+        // A panic here would unwind into FreeCAD's timer, so it becomes a report instead.
+        let built = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let mut engine = Engine::new(self.catalog.clone());
+            engine
+                .load(project)
+                .map_err(|rejection| rejection.to_string())?;
+            Ok(build(engine.pieces()))
+        }));
+        built.unwrap_or_else(|panic| {
+            let what = panic
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "no message".to_string());
+            Err(format!("the design crashed the engine: {what}"))
+        })
     }
+}
+
+/// Reads up to one byte past `limit`, so a file that grew past it shows as too long.
+fn read_at_most(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// The file's size and modification time, or `None` when the time is unknown or too
@@ -195,10 +227,13 @@ pub fn default_design_path(
 }
 
 /// `default_design_path` with the real environment: `JOINWRIGHT_DESIGN`, then
-/// `USERPROFILE` on Windows or `HOME` elsewhere.
+/// `USERPROFILE` on Windows or `HOME` elsewhere, skipping any that are empty. A relative
+/// path is made absolute against the current folder, so the Report view shows where
+/// the file really is.
 pub fn design_path_from_env() -> Result<PathBuf, String> {
-    let home = std::env::var("USERPROFILE")
-        .ok()
-        .or_else(|| std::env::var("HOME").ok());
-    default_design_path(std::env::var("JOINWRIGHT_DESIGN").ok(), home)
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let home = set("USERPROFILE").or_else(|| set("HOME"));
+    let path = default_design_path(set("JOINWRIGHT_DESIGN"), home)?;
+    std::path::absolute(&path)
+        .map_err(|error| format!("I can't tell where {} is: {error}", path.display()))
 }
