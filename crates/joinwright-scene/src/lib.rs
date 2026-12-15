@@ -2,6 +2,5 @@
 //! grooves, in millimeters, laid out ready for FreeCAD or any other viewer.
 
 pub mod scene;
-pub mod watch;
 
 pub use scene::{Block, Cut, Group, OVERCUT, PIECE_GAP, PIECE_GAP_MM, Scene, Solid, build};

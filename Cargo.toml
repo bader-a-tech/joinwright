@@ -15,6 +15,7 @@ joinwright-cad = { path = "crates/joinwright-cad" }
 joinwright-check = { path = "crates/joinwright-check" }
 joinwright-core = { path = "crates/joinwright-core" }
 joinwright-engine = { path = "crates/joinwright-engine" }
+joinwright-mcp = { path = "crates/joinwright-mcp" }
 joinwright-joinery = { path = "crates/joinwright-joinery" }
 joinwright-output = { path = "crates/joinwright-output" }
 joinwright-scene = { path = "crates/joinwright-scene" }

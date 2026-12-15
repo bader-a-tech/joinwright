@@ -1,13 +1,15 @@
 //! Draws a scene into a FreeCAD document through FreeCAD's Python API. Each board is one
 //! `Part::Feature`: a box with all its holes and grooves cut in a single boolean, which
-//! is far faster than one cut per hole. Each piece is a group, marked with the piece's
-//! fingerprint. A redraw keeps pieces whose fingerprint didn't change and replaces the
-//! rest, all in one transaction, so it is one undo step.
+//! is far faster than one cut per hole. Each piece is a group under the Joinwright
+//! group, marked with the piece's fingerprint. A redraw keeps pieces whose fingerprint
+//! didn't change and replaces the rest. It runs inside the caller's transaction, so a
+//! failure anywhere rolls all of it back.
 
 use joinwright_scene::{Block, Cut, Group, Scene};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Marks a board Joinwright owns; the value is the board's key, `jw<piece>_<label>`.
 const PART_PROPERTY: &str = "JoinwrightPart";
@@ -15,6 +17,11 @@ const PART_PROPERTY: &str = "JoinwrightPart";
 const PIECE_PROPERTY: &str = "JoinwrightPiece";
 /// The piece's fingerprint on its group, in hex, to tell if it needs redrawing.
 const HASH_PROPERTY: &str = "JoinwrightHash";
+
+/// Makes the next draw fail once it has drawn this many boards, so `cargo xtask
+/// freecad-check` can prove a failed redraw leaves the document as it was. `usize::MAX`
+/// is off, which it always is unless the check turns it on.
+pub static FAIL_AFTER_BOARDS: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// What a draw did.
 pub struct Drawn {
@@ -26,25 +33,6 @@ pub struct Drawn {
     pub kept: usize,
 }
 
-/// Brings the document in line with the scene in one undo step. If anything fails, the
-/// transaction is rolled back and the first error is returned.
-pub fn draw(py: Python<'_>, doc: &Bound<'_, PyAny>, scene: &Scene) -> PyResult<Drawn> {
-    doc.call_method1("openTransaction", ("Joinwright",))?;
-    let result = draw_inside(py, doc, scene).and_then(|drawn| {
-        doc.call_method0("commitTransaction")?;
-        Ok(drawn)
-    });
-    if result.is_err()
-        && let Err(abort) = doc.call_method0("abortTransaction")
-    {
-        let _ = crate::warning(
-            py,
-            &format!("Joinwright: couldn't roll back a failed drawing: {abort}\n"),
-        );
-    }
-    result
-}
-
 /// One Joinwright object found in the document.
 struct Found {
     name: String,
@@ -53,11 +41,17 @@ struct Found {
     hash: Option<String>,
 }
 
-fn draw_inside(py: Python<'_>, doc: &Bound<'_, PyAny>, scene: &Scene) -> PyResult<Drawn> {
+/// Brings the document in line with the scene, drawing new pieces into `root`. The
+/// caller has a transaction open; if anything fails, the first error is returned and
+/// the caller rolls the transaction back.
+pub fn draw(
+    py: Python<'_>,
+    doc: &Bound<'_, PyAny>,
+    root: &Bound<'_, PyAny>,
+    scene: &Scene,
+) -> PyResult<Drawn> {
     let app = py.import("FreeCAD")?;
     let part = py.import("Part")?;
-    // FreeCAD keeps `GuiUp` as 0 or 1, not a bool.
-    let gui_up = app.getattr("GuiUp")?.is_truthy()?;
     let wanted: HashMap<&str, String> = scene
         .groups
         .iter()
@@ -97,7 +91,15 @@ fn draw_inside(py: Python<'_>, doc: &Bound<'_, PyAny>, scene: &Scene) -> PyResul
         kept: kept.len(),
     };
     for group in scene.groups.iter().filter(|g| !kept.contains(&g.key)) {
-        drawn.boards += draw_group(doc, &app, &part, gui_up, group, &wanted[group.key.as_str()])?;
+        draw_group(
+            doc,
+            root,
+            &app,
+            &part,
+            group,
+            &wanted[group.key.as_str()],
+            &mut drawn.boards,
+        )?;
         drawn.groups += 1;
     }
     doc.call_method0("recompute")?;
@@ -135,20 +137,24 @@ fn joinwright_objects(doc: &Bound<'_, PyAny>) -> PyResult<Vec<Found>> {
     Ok(found)
 }
 
-/// Draws one piece as a group of boards and returns how many boards it drew.
+/// Draws one piece as a group of boards in `root`, adding each board to `boards`.
 fn draw_group(
     doc: &Bound<'_, PyAny>,
+    root: &Bound<'_, PyAny>,
     app: &Bound<'_, PyModule>,
     part: &Bound<'_, PyModule>,
-    gui_up: bool,
     group: &Group,
     hash: &str,
-) -> PyResult<usize> {
+    boards: &mut usize,
+) -> PyResult<()> {
     let py = doc.py();
+    // FreeCAD keeps `GuiUp` as 0 or 1, not a bool.
+    let gui_up = app.getattr("GuiUp")?.is_truthy()?;
     let folder = doc.call_method1("addObject", ("App::DocumentObjectGroup", &group.key))?;
     folder.setattr("Label", &group.name)?;
     mark(&folder, PIECE_PROPERTY, &group.key)?;
     mark(&folder, HASH_PROPERTY, hash)?;
+    root.call_method1("addObject", (&folder,))?;
     for solid in &group.solids {
         let mut shape = make_box(app, part, &solid.block)?;
         if !solid.cuts.is_empty() {
@@ -169,8 +175,18 @@ fn draw_group(
                 .getattr("ViewObject")?
                 .setattr("ShapeColor", solid.color)?;
         }
+        *boards += 1;
+        if FAIL_AFTER_BOARDS
+            .compare_exchange(*boards, usize::MAX, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+                "failing this redraw on purpose after {} boards, for the check",
+                boards
+            )));
+        }
     }
-    Ok(group.solids.len())
+    Ok(())
 }
 
 fn mark(object: &Bound<'_, PyAny>, property: &str, value: &str) -> PyResult<()> {

@@ -1,6 +1,6 @@
 [package]
 name = "joinwright-freecad"
-description = "Joinwright for FreeCAD: shows the design live in a FreeCAD document"
+description = "Joinwright for FreeCAD: the MCP server that lets AI agents work in FreeCAD"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ authors.workspace = true
 name = "joinwright_freecad"
 crate-type = ["cdylib"]
 # A test binary would link FreeCAD's Python, which isn't there outside FreeCAD. The
-# logic is tested in joinwright-scene, and this module inside FreeCAD by
+# tools are tested on the fake in joinwright-mcp, and this module inside FreeCAD by
 # `cargo xtask freecad-check`.
 test = false
 doctest = false
@@ -21,8 +21,12 @@ doctest = false
 joinwright-core.workspace = true
 joinwright-engine.workspace = true
 joinwright-scene.workspace = true
+joinwright-cad.workspace = true
+joinwright-mcp.workspace = true
 pyo3.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
 
 [lints]
 workspace = true

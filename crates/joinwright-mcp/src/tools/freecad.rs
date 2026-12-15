@@ -221,7 +221,8 @@ struct ExportArgs {
     document: String,
     /// The file format.
     format: ExportFormat,
-    /// Where to write, as an absolute path. A file already there is replaced.
+    /// Where to write, as an absolute path ending in the format's extension (.step or
+    /// .stp, .iges or .igs, .stl, .obj, .brep or .brp). A file already there is replaced.
     path: String,
     /// The names of the objects to export. Leave it out to export every visible shape.
     objects: Option<Vec<String>>,
@@ -615,6 +616,28 @@ impl Bounded for ExportArgs {
     fn check(&self) -> Result<(), CallToolResult> {
         name("document", &self.document)?;
         path("path", &self.path)?;
+        let extensions: &[&str] = match self.format {
+            ExportFormat::Step => &["step", "stp"],
+            ExportFormat::Iges => &["iges", "igs"],
+            ExportFormat::Stl => &["stl"],
+            ExportFormat::Obj => &["obj"],
+            ExportFormat::Brep => &["brep", "brp"],
+        };
+        let extension = std::path::Path::new(&self.path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !extensions.contains(&extension.as_str()) {
+            let wanted: Vec<String> = extensions.iter().map(|e| format!(".{e}")).collect();
+            return Err(views::bad_field(
+                "path",
+                format_args!(
+                    "must end in {} for this format, so the file's name says what it holds",
+                    wanted.join(" or ")
+                ),
+            ));
+        }
         self.objects
             .as_deref()
             .map_or(Ok(()), |value| names("objects", value))
@@ -1215,7 +1238,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Write objects to a file for other programs: STEP or IGES for CAD, STL or OBJ for 3D printing and rendering, BREP for OpenCascade. Give an absolute path; a file already there is replaced. Leave out `objects` to export every visible shape. Returns the `path`, `format` and the `objects` written. The document does not change.",
+        description = "Write objects to a file for other programs: STEP or IGES for CAD, STL or OBJ for 3D printing and rendering, BREP for OpenCascade. Give an absolute path whose extension fits the format; a file already there is replaced. Leave out `objects` to export every visible shape. Returns the `path`, `format` and the `objects` written. The document does not change.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

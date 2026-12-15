@@ -336,6 +336,33 @@ async fn exports_go_to_an_absolute_path() {
     .await;
     assert_eq!(code, "INVALID_ARGUMENTS");
     assert!(message.contains("`path`"), "{message}");
+    // The extension must fit the format, so a file is never written in a format its
+    // name hides.
+    let (code, message) = refused(
+        &h,
+        "export",
+        json!({ "document": DOC, "format": "step", "path": temp_path("part.stl") }),
+    )
+    .await;
+    assert_eq!(code, "INVALID_ARGUMENTS");
+    assert!(
+        message.contains("`path`") && message.contains(".step"),
+        "{message}"
+    );
+    for (format, file) in [
+        ("step", "a.STP"),
+        ("iges", "a.igs"),
+        ("stl", "a.stl"),
+        ("obj", "a.obj"),
+        ("brep", "a.brp"),
+    ] {
+        done(
+            &h,
+            "export",
+            json!({ "document": DOC, "format": format, "path": temp_path(file) }),
+        )
+        .await;
+    }
     h.stop().await;
 }
 

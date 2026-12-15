@@ -1,10 +1,16 @@
 //! `cargo xtask freecad-install --freecad DIR` builds the module in release mode and
 //! installs the add-on into DIR/Mod/Joinwright.
-//! `cargo xtask freecad-check --freecad DIR` installs it, then runs its self test inside
-//! headless FreeCAD and checks the result.
+//! `cargo xtask freecad-check --freecad DIR` installs it, runs its self test inside
+//! headless FreeCAD, then serves agents from that FreeCAD and works through a scripted
+//! MCP session, checking every result against FreeCAD's own geometry.
 
+mod session;
+
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -171,6 +177,25 @@ const VOLUME_TOLERANCE: f64 = 0.005;
 /// The most material, in cubic millimeters, a cut may leave behind: rounding only.
 const LEFT_IN_CUT_MM3: f64 = 0.01;
 
+/// How long FreeCAD gets to start and say where agents connect.
+const START_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The FreeCAD this check started, stopped however the check ends.
+struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A port nothing listens on right now.
+fn free_port() -> Result<u16, String> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+    Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
+}
+
 fn check(freecad: &Path) -> Result<(), String> {
     let target = install(freecad)?;
     let exe = freecad.join("bin").join(if cfg!(windows) {
@@ -178,17 +203,75 @@ fn check(freecad: &Path) -> Result<(), String> {
     } else {
         "FreeCADCmd"
     });
-    // The one line of glue FreeCAD needs: put the add-on on the path, import, run. The
-    // path comes in through the environment, so no quoting in it can break the line.
-    let script = "import os, sys; sys.path.insert(0, os.environ['JOINWRIGHT_ADDON_DIR']); import joinwright_freecad; print('JOINWRIGHT ' + joinwright_freecad.selftest())";
-    let stdout = run(Command::new(&exe)
+    let port = free_port()?;
+    let scratch = std::env::temp_dir().join(format!("joinwright-check-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    // The glue FreeCAD needs: put the add-on on the path, run the self test, then serve
+    // agents. The path comes in through the environment, so no quoting in it can break
+    // the line.
+    let script = "import os, sys; sys.path.insert(0, os.environ['JOINWRIGHT_ADDON_DIR']); import joinwright_freecad as j; print('JOINWRIGHT ' + j.selftest(), flush=True); j.serve()";
+    let child = Command::new(&exe)
         .args(["-c", script])
-        .env("JOINWRIGHT_ADDON_DIR", &target))?;
-    let line = stdout
-        .lines()
-        .find_map(|l| l.trim_end().strip_prefix("JOINWRIGHT "))
-        .ok_or_else(|| format!("no self test result in FreeCAD's output:\n{stdout}"))?;
-    let report: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        .env("JOINWRIGHT_ADDON_DIR", &target)
+        .env("JOINWRIGHT_PORT", port.to_string())
+        .env("JOINWRIGHT_ALLOW_PYTHON", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("couldn't start {}: {e}", exe.display()))?;
+    let mut started = Started(child);
+    let stdout = started.0.stdout.take().ok_or("FreeCAD has no output")?;
+    // Read everything FreeCAD prints, so it never blocks on a full pipe, and pass on the
+    // two lines the check waits for.
+    let (lines, wanted) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if line.starts_with("JOINWRIGHT ") || line.starts_with("Joinwright: ") {
+                let _ = lines.send(line);
+            }
+        }
+    });
+    let waited = Instant::now();
+    let mut report = None;
+    let mut url = None;
+    while report.is_none() || url.is_none() {
+        let left = START_TIMEOUT
+            .checked_sub(waited.elapsed())
+            .ok_or("FreeCAD didn't start serving within two minutes")?;
+        let line = wanted.recv_timeout(left).map_err(|_| {
+            "FreeCAD stopped or went quiet before it said where agents connect".to_string()
+        })?;
+        if let Some(json) = line.strip_prefix("JOINWRIGHT ") {
+            report =
+                Some(serde_json::from_str::<serde_json::Value>(json).map_err(|e| e.to_string())?);
+        } else if let Some(at) = line.strip_prefix("Joinwright: agents can connect at ") {
+            url = Some(at.trim().to_string());
+        } else {
+            return Err(format!("FreeCAD said: {line}"));
+        }
+    }
+    let (report, url) = (report.unwrap_or_default(), url.unwrap_or_default());
+    let expected = check_selftest(&report)?;
+    println!("FreeCAD serves agents at {url}");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let lines = runtime.block_on(session::run(&url, &expected, &scratch));
+    drop(started);
+    let _ = std::fs::remove_dir_all(&scratch);
+    for line in lines? {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+/// Checks the self test's drawing of the reference bookcase and returns its boards.
+fn check_selftest(
+    report: &serde_json::Value,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     let boards = report["boards"].as_u64().unwrap_or(0);
     let volumes = report["volumes"]
         .as_object()
@@ -228,5 +311,5 @@ fn check(freecad: &Path) -> Result<(), String> {
         report["millis"],
         worst * 100.0
     );
-    Ok(())
+    Ok(volumes.clone())
 }

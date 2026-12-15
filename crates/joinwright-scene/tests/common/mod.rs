@@ -1,4 +1,4 @@
-//! Shared by the scene and watch tests.
+//! Shared by the scene tests.
 #![allow(dead_code)]
 
 use joinwright_core::catalog::Catalog;

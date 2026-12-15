@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 serde_json.workspace = true
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+tokio = { workspace = true, features = ["time"] }
 
 [lints]
 workspace = true
