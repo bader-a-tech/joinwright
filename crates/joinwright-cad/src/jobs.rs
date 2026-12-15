@@ -8,8 +8,9 @@
 
 use crate::{Cad, CadError};
 use std::any::Any;
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -24,11 +25,13 @@ pub const QUEUE_CAPACITY: usize = 64;
 pub const PICKUP_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A job's state, shared by the caller waiting for it and the thread that runs it. It
-/// leaves `WAITING` once: to `STARTED` when the queue picks it up, or to `ABANDONED`
-/// when the caller gives up on it first, so an abandoned job never runs.
+/// leaves `WAITING` once: to `STARTED` when the queue picks it up, or when the caller
+/// gives up on it first, to `TIMED_OUT` (FreeCAD didn't pick it up in time) or
+/// `ABANDONED` (the call went away), so a job given up on never runs.
 const WAITING: u8 = 0;
 const STARTED: u8 = 1;
 const ABANDONED: u8 = 2;
+const TIMED_OUT: u8 = 3;
 
 /// A job with its answer channel already inside, so it returns nothing. It catches its
 /// own panics, so running it never unwinds.
@@ -37,19 +40,27 @@ type Job = Box<dyn FnOnce(&mut dyn Cad) + Send>;
 struct Queued {
     job: Job,
     state: Arc<AtomicU8>,
+    /// How many timed-out jobs are still in the queue, shared with every handle.
+    stale: Arc<AtomicUsize>,
 }
 
 impl Queued {
     /// Runs the job unless its caller gave up on it. Says whether it ran.
     fn run(self, cad: &mut dyn Cad) -> bool {
-        let picked = self
+        match self
             .state
             .compare_exchange(WAITING, STARTED, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok();
-        if picked {
-            (self.job)(cad);
+        {
+            Ok(_) => {
+                (self.job)(cad);
+                true
+            }
+            Err(TIMED_OUT) => {
+                self.stale.fetch_sub(1, Ordering::AcqRel);
+                false
+            }
+            Err(_) => false,
         }
-        picked
     }
 }
 
@@ -66,6 +77,9 @@ enum Inner {
     Queue {
         sender: SyncSender<Queued>,
         pickup: Duration,
+        /// How many jobs in the queue timed out waiting. While any is there, FreeCAD
+        /// hasn't taken a job for at least `pickup`.
+        stale: Arc<AtomicUsize>,
     },
     /// Jobs run at once, one at a time, on tokio's blocking threads. For tests.
     Inline(Arc<Mutex<Box<dyn Cad + Send>>>),
@@ -74,6 +88,17 @@ enum Inner {
 /// The receiving end, owned by FreeCAD's main thread.
 pub struct JobQueue {
     receiver: Receiver<Queued>,
+    /// Whether a drain is running, so a drain from inside a job runs nothing.
+    draining: Cell<bool>,
+}
+
+/// Marks a [`JobQueue`] as draining while it lives, and clears the mark when dropped.
+struct Draining<'a>(&'a Cell<bool>);
+
+impl Drop for Draining<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 /// A handle and the queue it sends to, with [`QUEUE_CAPACITY`] and [`PICKUP_TIMEOUT`].
@@ -87,34 +112,49 @@ pub fn queue_with(capacity: usize, pickup: Duration) -> (CadHandle, JobQueue) {
     let (sender, receiver) = std::sync::mpsc::sync_channel(capacity.max(1));
     (
         CadHandle {
-            inner: Inner::Queue { sender, pickup },
+            inner: Inner::Queue {
+                sender,
+                pickup,
+                stale: Arc::new(AtomicUsize::new(0)),
+            },
         },
-        JobQueue { receiver },
+        JobQueue {
+            receiver,
+            draining: Cell::new(false),
+        },
     )
 }
 
-/// Marks a sent job abandoned when its caller stops waiting before it started: after
-/// the pickup timeout, or when the call itself is cancelled and this is dropped.
+/// Gives up on a sent job when its caller stops waiting before it started: after the
+/// pickup timeout, or when the call itself is cancelled and this is dropped.
 struct Pending(Arc<AtomicU8>);
 
 impl Pending {
-    /// Gives up on the job if it hasn't started. Says whether it was given up.
-    fn abandon(&self) -> bool {
+    /// Gives up on the job, marking it `to`, if it hasn't started. Says whether it was
+    /// given up.
+    fn abandon(&self, to: u8) -> bool {
         self.0
-            .compare_exchange(WAITING, ABANDONED, Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(WAITING, to, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
     }
 }
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        self.abandon();
+        self.abandon(ABANDONED);
     }
 }
 
 fn busy(why: &str) -> CadError {
     CadError::failed(format!(
         "FreeCAD is busy ({why}); wait a little and try again, or ask the user whether FreeCAD is stuck in a dialog"
+    ))
+}
+
+fn not_responding(pickup: Duration) -> CadError {
+    CadError::failed(format!(
+        "FreeCAD is not responding: requests have waited more than {} seconds without being picked up; ask the user whether FreeCAD is stuck in a dialog or a long operation, and try again once it answers",
+        pickup.as_secs()
     ))
 }
 
@@ -155,8 +195,14 @@ impl CadHandle {
 
     /// Runs `job` on FreeCAD's main thread and returns what it returned. Fails with
     /// [`CadErrorKind::Failed`](crate::CadErrorKind::Failed) if FreeCAD is busy (the
-    /// queue is full, or the job wasn't picked up in time), if FreeCAD has stopped, or
-    /// if the job panicked.
+    /// queue is full, or the job wasn't picked up in time), not responding (the queue
+    /// is full and holds jobs that timed out), if FreeCAD has stopped, or if the job
+    /// panicked.
+    ///
+    /// A job given up on before FreeCAD picked it up (it timed out, or this call was
+    /// cancelled) never runs. But one FreeCAD picked up first runs to the end even if
+    /// the call is cancelled meanwhile, so after a cancelled call the change may have
+    /// been made: read the document before trying again.
     pub async fn run<T: Send + 'static>(
         &self,
         job: impl FnOnce(&mut dyn Cad) -> T + Send + 'static,
@@ -176,14 +222,22 @@ impl CadHandle {
                 .map_err(|_| stopped())?;
                 answered.await.map_err(|_| stopped())?
             }
-            Inner::Queue { sender, pickup } => {
+            Inner::Queue {
+                sender,
+                pickup,
+                stale,
+            } => {
                 let state = Arc::new(AtomicU8::new(WAITING));
                 let queued = Queued {
                     job,
                     state: state.clone(),
+                    stale: stale.clone(),
                 };
                 match sender.try_send(queued) {
                     Ok(()) => {}
+                    Err(TrySendError::Full(_)) if stale.load(Ordering::Acquire) > 0 => {
+                        return Err(not_responding(*pickup));
+                    }
                     Err(TrySendError::Full(_)) => {
                         return Err(busy("too many requests are already waiting"));
                     }
@@ -192,12 +246,22 @@ impl CadHandle {
                 let pending = Pending(state);
                 match tokio::time::timeout(*pickup, &mut answered).await {
                     Ok(answer) => answer.map_err(|_| stopped())?,
-                    Err(_) if pending.abandon() => Err(busy(&format!(
-                        "it didn't get to this request within {} seconds",
-                        pickup.as_secs()
-                    ))),
-                    // Picked up just in time: it runs to the end, however long it takes.
-                    Err(_) => answered.await.map_err(|_| stopped())?,
+                    Err(_) => {
+                        // Counted before the job is marked, so the queue can never
+                        // take it off the count first.
+                        stale.fetch_add(1, Ordering::AcqRel);
+                        if pending.abandon(TIMED_OUT) {
+                            Err(busy(&format!(
+                                "it didn't get to this request within {} seconds",
+                                pickup.as_secs()
+                            )))
+                        } else {
+                            // Picked up just in time: it runs to the end, however long
+                            // it takes.
+                            stale.fetch_sub(1, Ordering::AcqRel);
+                            answered.await.map_err(|_| stopped())?
+                        }
+                    }
                 }
             }
         }
@@ -205,39 +269,69 @@ impl CadHandle {
 }
 
 impl JobQueue {
-    /// Runs waiting jobs on `cad` until none are left or `budget` has passed, and
-    /// returns how many ran. At least one runs if any is waiting, so a small budget
-    /// still makes progress. For a timer in FreeCAD's GUI.
-    pub fn drain(&self, cad: &mut dyn Cad, budget: Duration) -> usize {
-        let started = Instant::now();
-        let mut ran = 0;
-        loop {
-            match self.receiver.try_recv() {
-                Ok(queued) => ran += usize::from(queued.run(cad)),
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => return ran,
-            }
-            if started.elapsed() >= budget {
-                return ran;
-            }
+    /// Marks the queue as draining, or `None` if it already is. A job that lets Qt
+    /// run its timers (a progress dialog, a forced redraw) could otherwise drain the
+    /// queue from inside itself and run another job in the middle of its transaction.
+    fn enter(&self) -> Option<Draining<'_>> {
+        if self.draining.replace(true) {
+            None
+        } else {
+            Some(Draining(&self.draining))
         }
     }
 
-    /// Waits up to `wait` for a job, then drains like [`JobQueue::drain`]. Returns how
-    /// many ran, or `None` once every [`CadHandle`] is gone and no job can come again.
-    /// For the loop in headless FreeCAD.
+    /// Runs waiting jobs on `cad` until none are left or `budget` has passed, and
+    /// returns how many ran. At least one runs if a live job is waiting, so a small
+    /// budget still makes progress; skipping jobs given up on doesn't count. Called
+    /// from inside a job, it runs nothing, returns 0 and leaves the jobs queued. For a
+    /// timer in FreeCAD's GUI.
+    pub fn drain(&self, cad: &mut dyn Cad, budget: Duration) -> usize {
+        let Some(_draining) = self.enter() else {
+            return 0;
+        };
+        self.run_until(cad, Instant::now().checked_add(budget), true)
+    }
+
+    /// Waits up to `wait` for a job, runs it, then runs more until `budget`, counted
+    /// from when the first came, has passed, never starting one after that. Returns
+    /// how many ran, or `None` once every [`CadHandle`] is gone and no job can come
+    /// again. Called from inside a job, it returns `Some(0)` at once. For the loop in
+    /// headless FreeCAD.
     pub fn wait_and_drain(
         &self,
         cad: &mut dyn Cad,
         wait: Duration,
         budget: Duration,
     ) -> Option<usize> {
+        let Some(_draining) = self.enter() else {
+            return Some(0);
+        };
         let first = match self.receiver.recv_timeout(wait) {
             Ok(queued) => queued,
             Err(RecvTimeoutError::Timeout) => return Some(0),
             Err(RecvTimeoutError::Disconnected) => return None,
         };
-        let started = Instant::now();
+        let deadline = Instant::now().checked_add(budget);
         let ran = usize::from(first.run(cad));
-        Some(ran + self.drain(cad, budget.saturating_sub(started.elapsed())))
+        Some(ran + self.run_until(cad, deadline, ran == 0))
+    }
+
+    /// Runs waiting jobs until none are left or `deadline` (`None` is never) has
+    /// passed, never starting one after it, except that with `must_run` the first live
+    /// job runs whatever the time.
+    fn run_until(&self, cad: &mut dyn Cad, deadline: Option<Instant>, mut must_run: bool) -> usize {
+        let mut ran = 0;
+        while must_run || deadline.is_none_or(|deadline| Instant::now() < deadline) {
+            match self.receiver.try_recv() {
+                Ok(queued) => {
+                    if queued.run(cad) {
+                        ran += 1;
+                        must_run = false;
+                    }
+                }
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+            }
+        }
+        ran
     }
 }

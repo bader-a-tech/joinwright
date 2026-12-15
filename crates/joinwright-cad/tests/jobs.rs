@@ -1,9 +1,11 @@
 //! Jobs sent from the server's threads to the thread that owns the `Cad`.
 
 use joinwright_cad::fake::FakeCad;
-use joinwright_cad::jobs::queue_with;
+use joinwright_cad::jobs::{JobQueue, queue_with};
 use joinwright_cad::{CadErrorKind, CadHandle, jobs};
+use std::cell::OnceCell;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -111,7 +113,7 @@ async fn a_full_queue_is_busy_at_once() {
     let waiting = handle.clone();
     let first = tokio::spawn(async move { waiting.run(|_| ()).await });
     // Lets the first call take the only place in the queue.
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
     let started = std::time::Instant::now();
     let error = handle.run(|_| ()).await.unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(5));
@@ -132,7 +134,7 @@ async fn draining_respects_its_budget_and_reports_closed_queues() {
         }));
     }
     // Lets the three tasks queue their jobs.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let mut cad = FakeCad::new();
     // A budget smaller than one job still runs one job.
     assert_eq!(queue.drain(&mut cad, Duration::from_millis(1)), 1);
@@ -149,4 +151,144 @@ async fn draining_respects_its_budget_and_reports_closed_queues() {
         ),
         None
     );
+}
+
+/// How long the tests give tokio tasks to queue their jobs. Generous, so a slow or busy
+/// machine doesn't make them flaky; nothing waits this long when things work.
+const SETTLE: Duration = Duration::from_millis(300);
+
+/// A job that never runs if its caller is gone, and a flag that says whether it ran.
+fn spawn_flagged(
+    handle: &CadHandle,
+) -> (
+    tokio::task::JoinHandle<Result<(), joinwright_cad::CadError>>,
+    Arc<AtomicBool>,
+) {
+    let ran = Arc::new(AtomicBool::new(false));
+    let flag = ran.clone();
+    let handle = handle.clone();
+    let task = tokio::spawn(async move {
+        handle
+            .run(move |_| flag.store(true, Ordering::Release))
+            .await
+    });
+    (task, ran)
+}
+
+#[tokio::test]
+async fn a_caller_that_goes_away_before_pickup_never_runs_its_job() {
+    let (handle, queue) = queue_with(4, Duration::from_secs(60));
+    let (task, ran) = spawn_flagged(&handle);
+    tokio::time::sleep(SETTLE).await;
+    task.abort();
+    let _ = task.await;
+    let mut cad = FakeCad::new();
+    assert_eq!(queue.drain(&mut cad, Duration::from_secs(1)), 0);
+    assert!(!ran.load(Ordering::Acquire));
+}
+
+#[tokio::test]
+async fn draining_skips_an_abandoned_job_and_runs_the_live_one_behind_it() {
+    let (handle, queue) = queue_with(4, Duration::from_secs(60));
+    let (gone, ran) = spawn_flagged(&handle);
+    tokio::time::sleep(SETTLE).await;
+    let live = {
+        let handle = handle.clone();
+        tokio::spawn(async move { handle.run(|_| 5).await })
+    };
+    tokio::time::sleep(SETTLE).await;
+    gone.abort();
+    let _ = gone.await;
+    let mut cad = FakeCad::new();
+    // Even with no budget, the live job is the one that has to run.
+    assert_eq!(queue.drain(&mut cad, Duration::ZERO), 1);
+    assert_eq!(live.await.unwrap().unwrap(), 5);
+    assert!(!ran.load(Ordering::Acquire));
+}
+
+#[tokio::test]
+async fn waiting_and_draining_stops_when_the_budget_is_spent() {
+    let (handle, queue) = queue_with(4, Duration::from_secs(60));
+    let mut tasks = Vec::new();
+    for _ in 0..2 {
+        let handle = handle.clone();
+        tasks.push(tokio::spawn(async move {
+            handle
+                .run(|_| std::thread::sleep(Duration::from_millis(20)))
+                .await
+        }));
+    }
+    tokio::time::sleep(SETTLE).await;
+    let mut cad = FakeCad::new();
+    assert_eq!(
+        queue.wait_and_drain(&mut cad, Duration::from_secs(1), Duration::ZERO),
+        Some(1)
+    );
+    assert_eq!(queue.drain(&mut cad, Duration::from_secs(5)), 1);
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_queue_full_of_jobs_nobody_picked_up_says_freecad_is_not_responding() {
+    let (handle, _queue) = queue_with(1, Duration::from_millis(50));
+    let first = handle.run(|_| ()).await.unwrap_err();
+    assert!(first.message.contains("busy"), "{first}");
+    let second = handle.run(|_| ()).await.unwrap_err();
+    assert_eq!(second.kind, CadErrorKind::Failed);
+    assert!(second.message.contains("not responding"), "{second}");
+}
+
+thread_local! {
+    /// The queue, on the thread that drains it, so a job can try to drain it again
+    /// the way a Qt timer firing inside a job would.
+    static QUEUE: OnceCell<JobQueue> = const { OnceCell::new() };
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drain_inside_a_job_runs_nothing_and_leaves_the_jobs_queued() {
+    let (handle, queue) = queue_with(8, Duration::from_secs(60));
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let (go, ready) = std::sync::mpsc::channel::<()>();
+    let main = std::thread::spawn(move || {
+        QUEUE.with(|cell| {
+            let _ = cell.set(queue);
+        });
+        ready.recv().unwrap();
+        let mut cad = FakeCad::new();
+        QUEUE.with(|cell| cell.get().unwrap().drain(&mut cad, Duration::from_secs(5)))
+    });
+    let outer = {
+        let (handle, order) = (handle.clone(), order.clone());
+        tokio::spawn(async move {
+            handle
+                .run(move |cad| {
+                    let nested =
+                        QUEUE.with(|cell| cell.get().unwrap().drain(cad, Duration::from_secs(5)));
+                    order.lock().unwrap().push("outer");
+                    nested
+                })
+                .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    let behind = {
+        let (handle, order) = (handle.clone(), order.clone());
+        tokio::spawn(async move {
+            handle
+                .run(move |_| order.lock().unwrap().push("behind"))
+                .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    go.send(()).unwrap();
+    assert_eq!(
+        outer.await.unwrap().unwrap(),
+        0,
+        "the nested drain ran nothing"
+    );
+    behind.await.unwrap().unwrap();
+    assert_eq!(main.join().unwrap(), 2);
+    assert_eq!(*order.lock().unwrap(), ["outer", "behind"]);
 }

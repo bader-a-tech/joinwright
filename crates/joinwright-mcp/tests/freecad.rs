@@ -4,8 +4,8 @@ mod common;
 
 use base64::Engine as _;
 use common::{DOC, Harness, add};
-use joinwright_cad::CadHandle;
 use joinwright_cad::fake::FakeCad;
+use joinwright_cad::{Cad, CadHandle};
 use joinwright_core::catalog::Catalog;
 use joinwright_mcp::{JoinwrightServer, Settings};
 use serde_json::{Value, json};
@@ -691,5 +691,23 @@ async fn every_freecad_tool_is_described_for_an_agent() {
     ] {
         assert!(!read_only(name), "{name}");
     }
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_change_freecad_fails_to_keep_is_rolled_back_and_says_so() {
+    let mut fake = FakeCad::new();
+    fake.new_document(DOC).unwrap();
+    fake.fail_commits(true);
+    let h = common::start_on(CadHandle::inline(fake)).await;
+    let (code, message) = refused(
+        &h,
+        "create_shape",
+        json!({ "document": DOC, "shape": a_box() }),
+    )
+    .await;
+    assert_eq!(code, "FREECAD_FAILED");
+    assert!(message.contains("rolled back"), "{message}");
+    assert!(object_names(&h).await.is_empty());
     h.stop().await;
 }

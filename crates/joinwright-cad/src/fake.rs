@@ -35,6 +35,11 @@ pub struct FakeCad {
     documents: Vec<Document>,
     files: BTreeMap<String, Saved>,
     gui: bool,
+    /// Fail every commit, leaving the transaction open, as FreeCAD might.
+    fail_commits: bool,
+    /// Fail every rollback, closing the transaction with its changes still in the
+    /// document and no undo step for them.
+    fail_aborts: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -106,7 +111,21 @@ impl FakeCad {
             documents: Vec::new(),
             files: BTreeMap::new(),
             gui: true,
+            fail_commits: false,
+            fail_aborts: false,
         }
+    }
+
+    /// From now on, fail (or stop failing) every commit, to test what happens when
+    /// FreeCAD can't keep a change.
+    pub fn fail_commits(&mut self, fail: bool) {
+        self.fail_commits = fail;
+    }
+
+    /// From now on, fail (or stop failing) every rollback, to test what happens when
+    /// FreeCAD can't take a change back.
+    pub fn fail_aborts(&mut self, fail: bool) {
+        self.fail_aborts = fail;
     }
 
     /// The same, as headless FreeCAD (`FreeCADCmd`): no 3D view to take pictures of.
@@ -749,7 +768,13 @@ impl Cad for FakeCad {
     }
 
     fn commit_transaction(&mut self, doc: &str) -> Result<(), CadError> {
+        let fail = self.fail_commits;
         let document = self.doc(doc)?;
+        if fail && document.transaction.is_some() {
+            return Err(CadError::failed(format!(
+                "FreeCAD couldn't commit the transaction in document {doc:?}"
+            )));
+        }
         let before = document.transaction.take().ok_or_else(|| {
             CadError::failed(format!("document {doc:?} has no transaction to commit"))
         })?;
@@ -762,10 +787,17 @@ impl Cad for FakeCad {
     }
 
     fn abort_transaction(&mut self, doc: &str) -> Result<(), CadError> {
+        let fail = self.fail_aborts;
         let document = self.doc(doc)?;
         let before = document.transaction.take().ok_or_else(|| {
             CadError::failed(format!("document {doc:?} has no transaction to abort"))
         })?;
+        if fail {
+            document.modified = true;
+            return Err(CadError::failed(format!(
+                "FreeCAD couldn't abort the transaction in document {doc:?}"
+            )));
+        }
         document.objects = before;
         Ok(())
     }

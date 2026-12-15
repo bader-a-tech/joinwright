@@ -532,7 +532,12 @@ pub trait Cad {
 pub trait CadExt: Cad {
     /// Runs `change` inside one transaction on `doc`, so all it does is one undo step.
     /// The transaction is committed if `change` returns `Ok`, and rolled back if it
-    /// returns `Err` or panics; a panic then carries on unwinding.
+    /// returns `Err`, panics, or can't be committed; a panic then carries on unwinding.
+    ///
+    /// If the rollback fails too, the change may be half in the document with no undo
+    /// step, so the error says both what went wrong and to check the document and use
+    /// undo. After a panic, that goes into the panic's message, which the job queue
+    /// reports.
     fn transaction<T>(
         &mut self,
         doc: &str,
@@ -541,20 +546,39 @@ pub trait CadExt: Cad {
     ) -> Result<T, CadError> {
         self.open_transaction(doc, title)?;
         match catch_unwind(AssertUnwindSafe(|| change(&mut *self))) {
-            Ok(Ok(value)) => {
-                self.commit_transaction(doc)?;
-                Ok(value)
-            }
-            Ok(Err(error)) => {
-                let _ = self.abort_transaction(doc);
-                Err(error)
-            }
-            Err(panic) => {
-                let _ = self.abort_transaction(doc);
-                resume_unwind(panic)
-            }
+            Ok(Ok(value)) => match self.commit_transaction(doc) {
+                Ok(()) => Ok(value),
+                Err(commit) => Err(match self.abort_transaction(doc) {
+                    Ok(()) => {
+                        CadError::new(commit.kind, format!("{commit}; the change was rolled back"))
+                    }
+                    Err(abort) => not_rolled_back(&commit, &abort),
+                }),
+            },
+            Ok(Err(error)) => match self.abort_transaction(doc) {
+                Ok(()) => Err(error),
+                Err(abort) => Err(not_rolled_back(&error, &abort)),
+            },
+            Err(panic) => match self.abort_transaction(doc) {
+                Ok(()) => resume_unwind(panic),
+                Err(abort) => {
+                    let detail = panic
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| panic.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "a panic".to_string());
+                    resume_unwind(Box::new(not_rolled_back(&detail, &abort).message))
+                }
+            },
         }
     }
+}
+
+/// What went wrong, and that the rollback after it failed too.
+fn not_rolled_back(what: &impl std::fmt::Display, abort: &CadError) -> CadError {
+    CadError::failed(format!(
+        "{what}, and then FreeCAD couldn't roll back the change; check the document and use undo ({abort})"
+    ))
 }
 
 impl<C: Cad + ?Sized> CadExt for C {}

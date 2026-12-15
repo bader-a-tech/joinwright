@@ -1047,7 +1047,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Round the edges of a solid with a radius in millimeters: every edge, or the edges you number from 1 (Edge1, Edge2 and so on). The result is a new object and the original is hidden. A radius too big for the solid is refused with NOT_POSSIBLE; try a smaller one. Returns the new object with its `name` and bounds. One undo step.",
+        description = "Round the edges of a solid with a radius in millimeters: every edge, or the edges you number from 1 (Edge1, Edge2 and so on). The result is a new object and the original is hidden. A radius too big for the solid is refused with NOT_POSSIBLE; try a smaller one. Returns the new object with its `name` and bounds. One undo step. If the call times out, call list_objects before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1078,7 +1078,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Bevel the edges of a solid by a size in millimeters: every edge, or the edges you number from 1 (Edge1, Edge2 and so on). The result is a new object and the original is hidden. A size too big for the solid is refused with NOT_POSSIBLE. Returns the new object with its `name` and bounds. One undo step.",
+        description = "Bevel the edges of a solid by a size in millimeters: every edge, or the edges you number from 1 (Edge1, Edge2 and so on). The result is a new object and the original is hidden. A size too big for the solid is refused with NOT_POSSIBLE. Returns the new object with its `name` and bounds. One undo step. If the call times out, call list_objects before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1109,7 +1109,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Move and turn an object by giving its whole new placement: `position` in millimeters and `rotation` as an axis and an angle in degrees, turning about the object's own origin. Call get_object first to see the current placement. Returns the object with its new bounds. One undo step.",
+        description = "Move and turn an object by giving its whole new placement: `position` in millimeters and `rotation` as an axis and an angle in degrees, turning about the object's own origin. Call get_object first to see the current placement. Returns the object with its new bounds. One undo step. If the call times out, call list_objects before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1133,7 +1133,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Change one property of an object, such as a box's Length, a cylinder's Radius, its Label or its Visibility. Call get_object first: it lists the properties with their types, and the value must have the same type. Lengths are millimeters and angles degrees. Returns the object in detail, as get_object does. One undo step. Don't use this on Joinwright's furniture boards; change the furniture with update_carcass.",
+        description = "Change one property of an object, such as a box's Length, a cylinder's Radius, its Label or its Visibility. Call get_object first: it lists the properties with their types, and the value must have the same type. Lengths are millimeters and angles degrees. Returns the object in detail, as get_object does. One undo step. Don't use this on Joinwright's furniture boards; change the furniture with update_carcass. If the call times out, call list_objects before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1162,7 +1162,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Delete objects from a document by name. All of them go or, if any is missing, none. Returns the names `deleted`. One undo step, so undo brings them back. Remove furniture with remove_piece instead.",
+        description = "Delete objects from a document by name. All of them go or, if any is missing, none. Returns the names `deleted`. One undo step, so undo brings them back. Remove furniture with remove_piece instead. If the call times out, call list_objects before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -1276,7 +1276,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Take back the last change in a document: one call of a changing tool, a furniture change included, or one step the user made in FreeCAD. NOT_POSSIBLE if there is nothing to undo. Returns the document as list_documents shows it. redo puts it back.",
+        description = "Take back the last change in a document: one call of a changing tool, a furniture change included, or one step the user made in FreeCAD. NOT_POSSIBLE if there is nothing to undo. Returns the document as list_documents shows it. redo puts it back. If the call times out, call list_documents before trying again, because the step may have been taken.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -1302,7 +1302,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Put back the last change undo took back in a document. NOT_POSSIBLE if there is nothing to redo; any new change after an undo clears what redo could put back. Returns the document as list_documents shows it.",
+        description = "Put back the last change undo took back in a document. NOT_POSSIBLE if there is nothing to redo; any new change after an undo clears what redo could put back. Returns the document as list_documents shows it. If the call times out, call list_documents before trying again, because the step may have been taken.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

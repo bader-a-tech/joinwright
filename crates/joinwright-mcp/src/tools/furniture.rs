@@ -209,7 +209,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Add a new carcass (a box of two sides, top, bottom, optional back and shelves) to the furniture design in a FreeCAD document, and draw its boards there with every hole and groove. Returns the new piece's id in `added`, which update_carcass, rename_piece and remove_piece take, every part it created by label, and in `drawn` how many boards were drawn. A refused carcass leaves the document unchanged; read the error's code and message, fix the parameters and call again. Lengths are millimeters.",
+        description = "Add a new carcass (a box of two sides, top, bottom, optional back and shelves) to the furniture design in a FreeCAD document, and draw its boards there with every hole and groove. Returns the new piece's id in `added`, which update_carcass, rename_piece and remove_piece take, every part it created by label, and in `drawn` how many boards were drawn. A refused carcass leaves the document unchanged; read the error's code and message, fix the parameters and call again. Lengths are millimeters. If the call times out, call get_design before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -236,7 +236,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Replace the parameters of an existing carcass, for example to change its size, shelves or back. The whole carcass is rebuilt, checked and redrawn; the result lists every part that was added, removed, moved, resized or modified. Call get_design first to get the current parameters. A refused change leaves the document unchanged, and FreeCAD's undo takes back a kept one. Lengths are millimeters.",
+        description = "Replace the parameters of an existing carcass, for example to change its size, shelves or back. The whole carcass is rebuilt, checked and redrawn; the result lists every part that was added, removed, moved, resized or modified. Call get_design first to get the current parameters. A refused change leaves the document unchanged, and FreeCAD's undo takes back a kept one. Lengths are millimeters. If the call times out, call get_design before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -263,7 +263,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Give a piece a new name, which is also the name of its group in FreeCAD's tree. Names are unique in the design, so a name another piece already has is refused with NAME_TAKEN. The parts and their labels do not change.",
+        description = "Give a piece a new name, which is also the name of its group in FreeCAD's tree. Names are unique in the design, so a name another piece already has is refused with NAME_TAKEN. The parts and their labels do not change. If the call times out, call get_design before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -290,7 +290,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Remove a piece and all its boards from the design and the FreeCAD document. FreeCAD's undo brings it back. Objects in the document that are not Joinwright's are never touched.",
+        description = "Remove a piece and all its boards from the design and the FreeCAD document. FreeCAD's undo brings it back. Objects in the document that are not Joinwright's are never touched. If the call times out, call get_design before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -398,7 +398,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Replace the whole furniture design in a FreeCAD document with a project file, such as one export_project returned (call export_project to see the expected shape), and redraw every board. The design that was there is replaced, as one step FreeCAD's undo can take back. Every piece is rebuilt and checked before anything changes; a project that can't be read is refused with INVALID_PROJECT, and one that fails its checks with the engine's code, and either way the document is unchanged. It also replaces a stored design that can no longer be read.",
+        description = "Replace the whole furniture design in a FreeCAD document with a project file, such as one export_project returned (call export_project to see the expected shape), and redraw every board. The design that was there is replaced, as one step FreeCAD's undo can take back. Every piece is rebuilt and checked before anything changes; a project that can't be read is refused with INVALID_PROJECT, and one that fails its checks with the engine's code, and either way the document is unchanged. It also replaces a stored design that can no longer be read. If the call times out, call get_design before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
