@@ -11,7 +11,7 @@ use crate::{
     ExportInfo, Measurement, ObjectDetail, ObjectInfo, Placement, Plane, PropertyValue, ShapeSpec,
     Vector, ViewDirection, ours,
 };
-use joinwright_scene::Scene;
+use joinwright_scene::{FittingShape, Scene};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
@@ -1280,6 +1280,46 @@ impl Cad for FakeCad {
                 board.role = Role::FurnitureDrawn;
                 document.add(board);
                 report.boards += 1;
+            }
+            for fitting in &piece.fittings {
+                let (min, max) = match fitting.shape {
+                    FittingShape::Block(block) => {
+                        let [x, y, z] = block.origin;
+                        let [dx, dy, dz] = block.size;
+                        ([x, y, z], [x + dx, y + dy, z + dz])
+                    }
+                    FittingShape::Cylinder {
+                        base,
+                        axis,
+                        radius,
+                        height,
+                    } => {
+                        let end: [f64; 3] = std::array::from_fn(|i| base[i] + axis[i] * height);
+                        let across: [f64; 3] =
+                            std::array::from_fn(|i| if axis[i] == 0.0 { radius } else { 0.0 });
+                        (
+                            std::array::from_fn(|i| base[i].min(end[i]) - across[i]),
+                            std::array::from_fn(|i| base[i].max(end[i]) + across[i]),
+                        )
+                    }
+                };
+                let mut drawn = Object::new(
+                    document.free_name(&fitting.key),
+                    Some(&fitting.label),
+                    "Part::Feature",
+                    Shape::Derived {
+                        local: BoundBox {
+                            min: Vector::new(min[0], min[1], min[2]),
+                            max: Vector::new(max[0], max[1], max[2]),
+                        },
+                        volume: Some(fitting.volume()),
+                        edges: None,
+                    },
+                );
+                drawn.parent = Some(name.clone());
+                drawn.role = Role::FurnitureDrawn;
+                document.add(drawn);
+                report.fittings += 1;
             }
             report.pieces += 1;
         }

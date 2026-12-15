@@ -565,7 +565,7 @@ fn bookcase() -> (String, Scene) {
         .unwrap();
     (
         engine.project().to_json(),
-        joinwright_scene::build(engine.pieces()),
+        joinwright_scene::build(engine.pieces(), engine.catalog()),
     )
 }
 

@@ -317,6 +317,8 @@ pub struct DrawReport {
     pub pieces: usize,
     /// Boards drawn.
     pub boards: usize,
+    /// Handles and legs drawn.
+    pub fittings: usize,
     /// Pieces left as they were because nothing about them changed.
     pub kept: usize,
 }

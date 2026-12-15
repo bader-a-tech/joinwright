@@ -10,7 +10,10 @@ use joinwright_core::catalog::Catalog;
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::piece::Piece;
-use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
+use joinwright_core::template::{
+    BackStyle, Base, CarcassParams, Connector, Doors, Fronts, HandleAt, Section, Split, Template,
+    TopBottomStyle,
+};
 use joinwright_core::units::Length;
 use joinwright_engine::{Command, Engine};
 use joinwright_scene::{Cut, Scene, build};
@@ -42,13 +45,16 @@ pub(crate) fn warning(py: Python<'_>, text: &str) -> PyResult<()> {
 
 /// Draws a known bookcase into a new document and reports what came out, as JSON:
 /// `{"boards": n, "groups": n, "millis": n, "volumes": {"jw0_A": {"drawn": mm3,
-/// "expected": mm3, "left_in_cuts": mm3}, ...}}`. `cargo xtask freecad-check` runs this inside headless
-/// FreeCAD. The document is closed whether or not drawing worked.
+/// "expected": mm3, "left_in_cuts": mm3}, ...}, "furniture": {"boards": {"jw0_A": mm3, ...},
+/// "fittings": {"jw0_G_handle": mm3, ...}}}`, where `furniture` is what the reference
+/// kitchen unit and chest should draw as when the check adds them through the tools.
+/// `cargo xtask freecad-check` runs this inside headless FreeCAD. The document is closed
+/// whether or not drawing worked.
 #[pyfunction]
 fn selftest(py: Python<'_>) -> PyResult<String> {
     let started = std::time::Instant::now();
     let pieces = sample_pieces().map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
-    let scene = build(&pieces);
+    let scene = build(&pieces, &Catalog::builtin());
     let app = py.import("FreeCAD")?;
     let doc = app.call_method1(
         "newDocument",
@@ -91,6 +97,7 @@ fn selftest_in(
         "groups": drawn.groups,
         "volumes": volumes,
         "millis": millis,
+        "furniture": furniture_report().map_err(pyo3::exceptions::PyRuntimeError::new_err)?,
     });
     Ok(report.to_string())
 }
@@ -114,8 +121,8 @@ fn left_in_cuts(py: Python<'_>, shape: &Bound<'_, PyAny>, cuts: &[Cut]) -> PyRes
 
 /// The reference bookcase: 800 x 2000 x 300, grooved back, cam and dowel, one fixed and
 /// two adjustable shelves.
-fn sample_pieces() -> Result<Vec<Piece>, String> {
-    let params = CarcassParams {
+fn bookcase() -> CarcassParams {
+    CarcassParams {
         width: Length::mm(800),
         height: Length::mm(2000),
         depth: Length::mm(300),
@@ -134,15 +141,98 @@ fn sample_pieces() -> Result<Vec<Piece>, String> {
         shelf_pin: HardwareId::new("shelf-pin-5"),
         base: None,
         fronts: None,
-    };
+    }
+}
+
+fn sample_pieces() -> Result<Vec<Piece>, String> {
     let mut engine = Engine::new(Catalog::builtin());
     engine
         .apply(Command::AddPiece {
             name: "Bookcase".to_string(),
-            template: Template::Carcass(params),
+            template: Template::Carcass(bookcase()),
         })
         .map_err(|e| e.to_string())?;
     Ok(engine.pieces().to_vec())
+}
+
+/// The reference kitchen base unit (piece 0) and chest of drawers (piece 1), each
+/// with handles, as `cargo xtask freecad-check` adds them through `add_carcass`.
+fn sample_furniture() -> Result<Engine, String> {
+    let fronts = |sections| {
+        Some(Fronts {
+            material: None,
+            edge_band: None,
+            handle: Some(HardwareId::new("handle-bar-128")),
+            handle_at: HandleAt::Top,
+            split: Split::Graduated,
+            hinge: None,
+            sections,
+        })
+    };
+    let drawer = |height: Option<i64>| Section::Drawer {
+        height: height.map(Length::mm),
+        runner: None,
+    };
+    let kitchen = CarcassParams {
+        width: Length::mm(600),
+        height: Length::mm(870),
+        depth: Length::mm(560),
+        fixed_shelves: vec![],
+        adjustable_shelves: vec![],
+        base: Some(Base::Plinth {
+            height: Length::mm(150),
+            setback: None,
+        }),
+        fronts: fronts(vec![
+            Section::Door {
+                doors: Doors::Left,
+                height: None,
+            },
+            drawer(Some(140)),
+        ]),
+        ..bookcase()
+    };
+    let chest = CarcassParams {
+        width: Length::mm(800),
+        height: Length::mm(900),
+        depth: Length::mm(450),
+        back: BackStyle::Open,
+        fixed_shelves: vec![],
+        adjustable_shelves: vec![],
+        base: Some(Base::Legs {
+            leg: HardwareId::new("leg-adjustable-100"),
+        }),
+        fronts: fronts(vec![drawer(None), drawer(None), drawer(None), drawer(None)]),
+        ..bookcase()
+    };
+    let mut engine = Engine::new(Catalog::builtin());
+    for (name, params) in [("Base unit", kitchen), ("Chest", chest)] {
+        engine
+            .apply(Command::AddPiece {
+                name: name.to_string(),
+                template: Template::Carcass(params),
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(engine)
+}
+
+/// What the furniture check should find once it has added the sample furniture: each
+/// board and fitting by name, with the volume its shape adds up to.
+fn furniture_report() -> Result<serde_json::Value, String> {
+    let engine = sample_furniture()?;
+    let scene = build(engine.pieces(), engine.catalog());
+    let mut boards = serde_json::Map::new();
+    let mut fittings = serde_json::Map::new();
+    for group in &scene.groups {
+        for solid in &group.solids {
+            boards.insert(solid.key.clone(), solid.expected_volume().into());
+        }
+        for fitting in &group.fittings {
+            fittings.insert(fitting.key.clone(), fitting.volume().into());
+        }
+    }
+    Ok(serde_json::json!({ "boards": boards, "fittings": fittings }))
 }
 
 #[pymodule]

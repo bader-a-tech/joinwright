@@ -294,7 +294,11 @@ fn check(freecad: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let lines = runtime
         .block_on(async {
-            tokio::time::timeout(SESSION_TIMEOUT, session::run(&url, &expected, scratch)).await
+            tokio::time::timeout(
+                SESSION_TIMEOUT,
+                session::run(&url, &expected, &report["furniture"], scratch),
+            )
+            .await
         })
         .map_err(|_| {
             format!(

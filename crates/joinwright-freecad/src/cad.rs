@@ -1530,6 +1530,7 @@ impl Cad for FreeCad {
             Ok(DrawReport {
                 pieces: drawn.groups,
                 boards: drawn.boards,
+                fittings: drawn.fittings,
                 kept: drawn.kept,
             })
         })

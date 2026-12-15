@@ -122,10 +122,13 @@ fn millis(duration: Duration) -> f64 {
 
 /// Runs the session against the server at `url`. `expected` holds each board of the
 /// reference bookcase by name with the volume its block and cuts add up to, from the
-/// self test. `scratch` is an empty folder for files. Returns lines to print.
+/// self test. `furniture` is the boards and fittings, with their volumes, the self test
+/// expects the reference kitchen unit and chest to draw as. `scratch` is an empty folder
+/// for files. Returns lines to print.
 pub async fn run(
     url: &str,
     expected: &serde_json::Map<String, Value>,
+    furniture: &Value,
     scratch: &Path,
 ) -> Result<Vec<String>, String> {
     let transport = StreamableHttpClientTransport::from_uri(url.to_string());
@@ -134,7 +137,7 @@ pub async fn run(
         .await
         .map_err(|error| format!("couldn't connect to {url}: {error}"))?;
     let session = Session { client };
-    let report = steps(&session, expected, scratch).await;
+    let report = steps(&session, expected, furniture, scratch).await;
     let _ = session.client.cancel().await;
     report
 }
@@ -142,6 +145,7 @@ pub async fn run(
 async fn steps(
     s: &Session,
     expected: &serde_json::Map<String, Value>,
+    furniture: &Value,
     scratch: &Path,
 ) -> Result<Vec<String>, String> {
     let mut report = Vec::new();
@@ -417,6 +421,7 @@ async fn steps(
         format!("the design didn't come back from the file: {again}")
     })?;
     report.push("saved, closed and opened again, get_design returns the same bookcase".to_string());
+    fronts_and_fittings(s, furniture, &mut report).await?;
 
     // How long carcasses take as a design grows.
     let many = s.ok("new_document", json!({ "name": "Many" })).await?["name"]
@@ -453,6 +458,118 @@ async fn steps(
     Ok(report)
 }
 
+/// The reference kitchen base unit: a door hinged left under a 140 mm drawer, on a
+/// plinth, with bar handles. The self test builds the same one.
+fn kitchen_unit() -> Value {
+    json!({
+        "width": 600, "height": 870, "depth": 560,
+        "material": "melamine-white-18",
+        "top_bottom": "between_sides",
+        "back": { "style": "grooved", "material": "hdf-3" },
+        "connector": { "type": "cam_dowel", "cam": "cam-15", "dowel": "dowel-8x30" },
+        "front_edge_band": "pvc-2",
+        "base": { "type": "plinth", "height": 150 },
+        "fronts": {
+            "handle": "handle-bar-128",
+            "sections": [
+                { "type": "door", "doors": { "hinged": "left" } },
+                { "type": "drawer", "height": 140 }
+            ]
+        }
+    })
+}
+
+/// The reference chest: four graduated drawers on legs, with bar handles.
+fn chest() -> Value {
+    let mut chest = kitchen_unit();
+    chest["width"] = json!(800);
+    chest["height"] = json!(900);
+    chest["depth"] = json!(450);
+    chest["back"] = json!({ "style": "open" });
+    chest["base"] = json!({ "type": "legs", "leg": "leg-adjustable-100" });
+    chest["fronts"]["sections"] = json!([
+        { "type": "drawer" }, { "type": "drawer" }, { "type": "drawer" }, { "type": "drawer" }
+    ]);
+    chest
+}
+
+/// Adds the reference kitchen unit and chest through add_carcass and checks that every
+/// board and fitting is drawn at the volume the self test expects: the door, the
+/// drawer fronts with their boxes, the handles, the plinth and the legs.
+async fn fronts_and_fittings(
+    s: &Session,
+    furniture: &Value,
+    report: &mut Vec<String>,
+) -> Result<(), String> {
+    let (Some(boards), Some(fittings)) = (
+        furniture["boards"].as_object(),
+        furniture["fittings"].as_object(),
+    ) else {
+        return Err(format!(
+            "the self test gave no furniture to expect: {furniture}"
+        ));
+    };
+    let doc = s.ok("new_document", json!({ "name": "Kitchen" })).await?["name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let started = Instant::now();
+    for (name, carcass) in [("Base unit", kitchen_unit()), ("Chest", chest())] {
+        let added = s
+            .ok(
+                "add_carcass",
+                json!({ "document": doc, "name": name, "carcass": carcass }),
+            )
+            .await?;
+        ensure(added["warnings"] == json!([]), || {
+            format!("{name} came back with warnings: {added}")
+        })?;
+    }
+    let both = started.elapsed();
+    let objects = s.names(&doc).await?;
+    let drawn: Vec<&Value> = objects
+        .iter()
+        .filter(|object| object["type_id"] == "Part::Feature")
+        .collect();
+    ensure(drawn.len() == boards.len() + fittings.len(), || {
+        format!(
+            "expected {} boards and {} fittings, but FreeCAD has {} solids",
+            boards.len(),
+            fittings.len(),
+            drawn.len()
+        )
+    })?;
+    for (key, label) in [
+        ("jw0_F", "F plinth"),
+        ("jw0_G", "G door"),
+        ("jw0_H", "H drawer front"),
+        ("jw0_I", "I drawer side"),
+        ("jw0_M", "M drawer bottom"),
+        ("jw0_G_handle", "G handle"),
+        ("jw0_H_handle", "H handle"),
+        ("jw1_C_leg1", "C leg 1"),
+        ("jw1_C_leg4", "C leg 4"),
+    ] {
+        let found = drawn.iter().find(|object| object["name"] == key);
+        ensure(found.is_some_and(|object| object["label"] == label), || {
+            format!("{key} should be drawn as {label:?}, found {found:?}")
+        })?;
+    }
+    for (key, volume) in boards.iter().chain(fittings) {
+        let drawn = s.volume(&doc, key).await?;
+        let wanted = volume.as_f64().unwrap_or(0.0);
+        ensure(close(drawn, wanted, 0.005), || {
+            format!("{key} is {drawn:.0} mm3 but should be about {wanted:.0} mm3")
+        })?;
+    }
+    report.push(format!(
+        "add_carcass of the reference kitchen unit and chest: {:.0} ms for both; {} boards (plinth, door, drawer fronts and boxes) and {} fittings (handles and legs) at their expected volumes",
+        millis(both),
+        boards.len(),
+        fittings.len()
+    ));
+    Ok(())
+}
 /// A property of `object`, as get_object shows it.
 async fn property(s: &Session, document: &str, object: &str, name: &str) -> Result<Value, String> {
     let detail = s

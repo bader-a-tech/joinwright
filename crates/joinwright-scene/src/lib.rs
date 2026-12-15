@@ -3,4 +3,6 @@
 
 pub mod scene;
 
-pub use scene::{Block, Cut, Group, OVERCUT, PIECE_GAP, PIECE_GAP_MM, Scene, Solid, build};
+pub use scene::{
+    Block, Cut, Fitting, FittingShape, Group, OVERCUT, PIECE_GAP, PIECE_GAP_MM, Scene, Solid, build,
+};

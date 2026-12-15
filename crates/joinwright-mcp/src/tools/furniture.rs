@@ -149,7 +149,7 @@ fn change(
     if !broken && *engine.project() == before {
         return views::applied(&applied, None);
     }
-    let scene = joinwright_scene::build(engine.pieces());
+    let scene = joinwright_scene::build(engine.pieces(), engine.catalog());
     let json = engine.project().to_json();
     match cad.transaction(document, title, |cad| {
         cad.set_furniture(document, &json, &scene)
@@ -209,7 +209,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Add a new carcass (a box of two sides, top, bottom, optional back and shelves) to the furniture design in a FreeCAD document, and draw its boards there with every hole and groove. Returns the new piece's id in `added`, which update_carcass, rename_piece and remove_piece take, every part it created by label, and in `drawn` how many boards were drawn. A refused carcass leaves the document unchanged; read the error's code and message, fix the parameters and call again. Lengths are millimeters. If the call times out, call get_design before trying again, because the change may have been made.",
+        description = "Add a new carcass (a box of two sides, top, bottom, optional back and shelves) to the furniture design in a FreeCAD document, and draw its boards there with every hole and groove. A `base` stands it on a plinth or legs, and `fronts` gives it doors on cup hinges and drawers with their boxes and runners, from the bottom up, with a catalog `handle` on every front if you name one. Returns the new piece's id in `added`, which update_carcass, rename_piece and remove_piece take, every part it created by label, in `drawn` how many boards and fittings (handles and legs) were drawn, and any `warnings`, such as a sagging shelf or a door too wide, which keep the carcass but are worth telling the user. A refused carcass leaves the document unchanged; read the error's code and message, fix the parameters and call again. Lengths are millimeters. If the call times out, call get_design before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -236,7 +236,7 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "Replace the parameters of an existing carcass, for example to change its size, shelves or back. The whole carcass is rebuilt, checked and redrawn; the result lists every part that was added, removed, moved, resized or modified. Call get_design first to get the current parameters. A refused change leaves the document unchanged, and FreeCAD's undo takes back a kept one. Lengths are millimeters. If the call times out, call get_design before trying again, because the change may have been made.",
+        description = "Replace the parameters of an existing carcass, for example to change its size, shelves, back, base, fronts or handle. The whole carcass is rebuilt, checked and redrawn; the result lists every part that was added, removed, moved, resized or modified, and any warnings for the design. Call get_design first to get the current parameters. A refused change leaves the document unchanged, and FreeCAD's undo takes back a kept one. Lengths are millimeters. If the call times out, call get_design before trying again, because the change may have been made.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

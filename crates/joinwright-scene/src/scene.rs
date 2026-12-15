@@ -2,11 +2,15 @@
 //! hole and a block per groove. Coordinates are millimeters as `f64`, the unit FreeCAD
 //! works in, converted from the engine's exact micrometers only here, at the edge.
 
-use joinwright_core::feature::Feature;
+use joinwright_core::catalog::Catalog;
+use joinwright_core::connection::Joint;
+use joinwright_core::feature::{Feature, Hole, HoleKind};
 use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
+use joinwright_core::hardware::HardwareKind;
 use joinwright_core::part::{Part, Role};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
+use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Space between pieces laid out side by side.
@@ -108,6 +112,48 @@ fn overlap(board: &Block, i: usize, low: f64, high: f64) -> f64 {
     (end - start).max(0.0)
 }
 
+/// The shape of a fitting, added to the drawing rather than cut from a board.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FittingShape {
+    /// A bar, such as a handle.
+    Block(Block),
+    /// A round post, such as a leg.
+    Cylinder {
+        /// The center of one end.
+        base: [f64; 3],
+        /// A unit vector from that end toward the other.
+        axis: [f64; 3],
+        radius: f64,
+        height: f64,
+    },
+}
+
+/// A handle or a leg, drawn so the furniture looks whole. It is a simple stand in for
+/// the real fitting, not a model of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fitting {
+    /// Unique and ASCII, like a board's: `jw<piece id>_<label>_handle` for the handle on
+    /// front `<label>`, `jw<piece id>_<label>_leg<n>` for the legs under board `<label>`.
+    pub key: String,
+    /// What the user sees, such as "G handle" or "C leg 1".
+    pub label: String,
+    /// Red, green and blue from 0 to 1.
+    pub color: (f32, f32, f32),
+    pub shape: FittingShape,
+}
+
+impl Fitting {
+    /// The fitting's volume in cubic millimeters.
+    pub fn volume(&self) -> f64 {
+        match self.shape {
+            FittingShape::Block(block) => block.size.iter().product(),
+            FittingShape::Cylinder { radius, height, .. } => {
+                std::f64::consts::PI * radius * radius * height
+            }
+        }
+    }
+}
+
 /// One piece of furniture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
@@ -117,11 +163,13 @@ pub struct Group {
     pub name: String,
     /// One per board, in the engine's part order.
     pub solids: Vec<Solid>,
+    /// Handles and legs, which aren't boards: one per handle or leg connection.
+    pub fittings: Vec<Fitting>,
 }
 
 impl Group {
     /// A number that changes whenever anything drawn for this piece changes: its key,
-    /// name, labels, colors, boards or cuts, positions included. A viewer that stores it
+    /// name, labels, colors, boards, cuts or fittings, positions included. A viewer that stores it
     /// can skip redrawing a piece whose fingerprint is the same. It is stable within one
     /// build of this crate, not across versions, so store it only for the session.
     pub fn fingerprint(&self) -> u64 {
@@ -158,6 +206,31 @@ impl Group {
                 }
             }
         }
+        self.fittings.len().hash(&mut hasher);
+        for fitting in &self.fittings {
+            fitting.key.hash(&mut hasher);
+            fitting.label.hash(&mut hasher);
+            for channel in [fitting.color.0, fitting.color.1, fitting.color.2] {
+                channel.to_bits().hash(&mut hasher);
+            }
+            match &fitting.shape {
+                FittingShape::Block(block) => {
+                    0u8.hash(&mut hasher);
+                    hash_block(block, &mut hasher);
+                }
+                FittingShape::Cylinder {
+                    base,
+                    axis,
+                    radius,
+                    height,
+                } => {
+                    1u8.hash(&mut hasher);
+                    for value in base.iter().chain(axis).chain([radius, height]) {
+                        value.to_bits().hash(&mut hasher);
+                    }
+                }
+            }
+        }
         hasher.finish()
     }
 }
@@ -177,11 +250,12 @@ pub struct Scene {
 
 /// Builds the scene for a design. Each piece is moved along X so the pieces stand side
 /// by side, `PIECE_GAP` apart, in the order the engine keeps them. Moving is only for
-/// showing them; the design itself is untouched.
+/// showing them; the design itself is untouched. Fittings take their sizes from
+/// `catalog`.
 ///
 /// The pieces must come from the engine, which has validated them: unique part labels
 /// within a piece and sizes far from overflow are taken as given here.
-pub fn build(pieces: &[Piece]) -> Scene {
+pub fn build(pieces: &[Piece], catalog: &Catalog) -> Scene {
     let mut groups = Vec::new();
     let mut next_x = Length::ZERO;
     for piece in pieces {
@@ -197,6 +271,7 @@ pub fn build(pieces: &[Piece]) -> Scene {
                 .iter()
                 .map(|part| solid(piece, part, shift))
                 .collect(),
+            fittings: fittings(piece, catalog, shift),
         });
         next_x += bounds.extent(Axis::X) + PIECE_GAP;
     }
@@ -235,6 +310,114 @@ fn solid(piece: &Piece, part: &Part, shift: Length) -> Solid {
     }
 }
 
+/// Fittings are drawn dark grey, like metal.
+const FITTING_COLOR: (f32, f32, f32) = (0.25, 0.25, 0.27);
+
+/// The square section of a drawn handle bar.
+const HANDLE_BAR: Length = Length::mm(12);
+
+/// How far a drawn handle bar reaches past each of its bolt holes.
+const HANDLE_END: Length = Length::mm(16);
+
+/// A handle for each handle connection, from its bolt holes, and a leg for each leg
+/// connection, under the middle of its screws. A connection whose hardware or holes are
+/// missing is left out, since the engine has checked both.
+fn fittings(piece: &Piece, catalog: &Catalog, shift: Length) -> Vec<Fitting> {
+    let mut drawn = Vec::new();
+    let mut legs: BTreeMap<String, usize> = BTreeMap::new();
+    for connection in &piece.connections {
+        let Some(part) = piece.part(connection.host) else {
+            continue;
+        };
+        let holes = |kind: HoleKind| -> Vec<&Hole> {
+            part.features
+                .iter()
+                .filter_map(|feature| match feature {
+                    Feature::Hole(hole)
+                        if hole.connection == connection.id && hole.kind == kind =>
+                    {
+                        Some(hole)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let key = format!("jw{}_{}", piece.id.0, ascii(&part.label));
+        match &connection.joint {
+            Joint::Handle { handle, .. } => {
+                let Some(HardwareKind::Handle(spec)) = catalog.hardware(handle).map(|h| &h.kind)
+                else {
+                    continue;
+                };
+                let bolts = holes(HoleKind::HandleBolt);
+                let (Some(first), Some(last)) = (bolts.first(), bolts.last()) else {
+                    continue;
+                };
+                // The bar runs along the line through the bolts, centered on it across.
+                let along = if first.entry.x == last.entry.x {
+                    Axis::Z
+                } else {
+                    Axis::X
+                };
+                let face = part.bounds.min.y - spec.projection;
+                let mut low = first.entry.with(Axis::Y, face);
+                let mut high = last.entry.with(Axis::Y, face + HANDLE_BAR);
+                for axis in [Axis::X, Axis::Z] {
+                    let (reach_low, reach_high) = if axis == along {
+                        (HANDLE_END, HANDLE_END)
+                    } else {
+                        (HANDLE_BAR / 2, HANDLE_BAR / 2)
+                    };
+                    low = low.with(axis, low.get(axis) - reach_low);
+                    high = high.with(axis, high.get(axis) + reach_high);
+                }
+                drawn.push(Fitting {
+                    key: format!("{key}_handle"),
+                    label: format!("{} handle", part.label),
+                    color: FITTING_COLOR,
+                    shape: FittingShape::Block(block(&Aabb::from_corners(low, high), shift)),
+                });
+            }
+            Joint::Leg { leg } => {
+                let Some(HardwareKind::Leg(spec)) = catalog.hardware(leg).map(|h| &h.kind) else {
+                    continue;
+                };
+                let screws = holes(HoleKind::LegScrew);
+                let Some(first) = screws.first() else {
+                    continue;
+                };
+                let count = screws.len() as i64;
+                let sum = |axis: Axis| {
+                    screws
+                        .iter()
+                        .map(|hole| hole.entry.get(axis))
+                        .fold(Length::ZERO, |total, value| total + value)
+                };
+                let top = first.entry.z;
+                let foot = Vec3::new(
+                    sum(Axis::X) / count,
+                    sum(Axis::Y) / count,
+                    top - spec.height,
+                );
+                let number = legs.entry(key.clone()).or_default();
+                *number += 1;
+                drawn.push(Fitting {
+                    key: format!("{key}_leg{number}"),
+                    label: format!("{} leg {number}", part.label),
+                    color: FITTING_COLOR,
+                    shape: FittingShape::Cylinder {
+                        base: point(foot, shift),
+                        axis: [0.0, 0.0, 1.0],
+                        radius: mm(spec.foot_diameter) / 2.0,
+                        height: mm(spec.height),
+                    },
+                });
+            }
+            _ => {}
+        }
+    }
+    drawn
+}
 /// Extends a groove past every face of the board it is flush with.
 fn overcut(region: &Aabb, board: &Aabb) -> Aabb {
     let mut grown = *region;

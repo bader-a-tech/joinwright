@@ -15,7 +15,7 @@ Phase 1 is under way. Done so far:
   - A cut list and a hardware list.
 - **1D and 1C:** the first MCP server and the first FreeCAD add-on.
 - **1H: Joinwright as FreeCAD's MCP server.** The server runs inside FreeCAD, the agent works in the open document, and the furniture design is saved in that document.
-- **1G, in progress: more furniture.** Carcasses can stand on a plinth or legs and carry doors on cup hinges. Drawers and handles come next.
+- **1G, in progress: more furniture.** 1G1 is done: carcasses stand on a plinth or legs and carry doors on cup hinges, drawers on runners with their own boxes, and handles, all placed by rule. Shelves that would sag and fronts too wide to work well come back as warnings. Tables, wardrobes and kitchens come next.
 
 The build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadmap.md). The design of the FreeCAD server is in [docs/design/2026-12-15-freecad-mcp.md](docs/design/2026-12-15-freecad-mcp.md).
 
@@ -126,7 +126,7 @@ Every tool that works on a document takes the document's `name`, as `list_docume
 | Tool | What it does |
 |---|---|
 | `get_catalog` | Materials, edge bands, fittings and rules, with the ids the other furniture tools take |
-| `add_carcass`, `update_carcass` | Add a carcass, or change one by its piece id: size, material, back, shelves, plinth or legs, and doors |
+| `add_carcass`, `update_carcass` | Add a carcass, or change one by its piece id: size, material, back, shelves, plinth or legs, doors, drawers and handles. A shelf that would sag or a front too wide comes back as a warning, and the change is kept |
 | `rename_piece`, `remove_piece` | Rename or remove a piece |
 | `get_design` | Every piece and part with its label, size and position |
 | `get_cut_list`, `get_hardware_list` | What to cut and what fittings to buy, as rows and CSV |
@@ -135,6 +135,7 @@ Every tool that works on a document takes the document's `name`, as `list_docume
 The furniture design lives in the document itself:
 
 - A group labelled "Joinwright" holds the design. Each piece is a group of boards, named the way the cut list names them, such as "A side".
+- Handles and legs are drawn in the same group as plain dark grey solids, such as "G handle" and "C leg 1". They show where each fitting goes, not its exact shape.
 - Saving the FreeCAD file saves the design, and opening the file brings it back.
 - The boards are drawn from the design, so a furniture change redraws them and replaces any hand edits to those boards. The rest of the document is never touched.
 

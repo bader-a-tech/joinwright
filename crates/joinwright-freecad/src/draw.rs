@@ -1,11 +1,12 @@
 //! Draws a scene into a FreeCAD document through FreeCAD's Python API. Each board is one
 //! `Part::Feature`: a box with all its holes and grooves cut in a single boolean, which
-//! is far faster than one cut per hole. Each piece is a group under the Joinwright
-//! group, marked with the piece's fingerprint. A redraw keeps pieces whose fingerprint
-//! didn't change and replaces the rest. It runs inside the caller's transaction, so a
-//! failure anywhere rolls all of it back.
+//! is far faster than one cut per hole. Handles and legs are plain solids beside the
+//! boards, marked the same way. Each piece is a group under the Joinwright group, marked
+//! with the piece's fingerprint. A redraw keeps pieces whose fingerprint didn't change
+//! and replaces the rest. It runs inside the caller's transaction, so a failure anywhere
+//! rolls all of it back.
 
-use joinwright_scene::{Block, Cut, Group, Scene};
+use joinwright_scene::{Block, Cut, FittingShape, Group, Scene};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use std::collections::{HashMap, HashSet};
@@ -29,6 +30,8 @@ pub static FAIL_AFTER_BOARDS: AtomicUsize = AtomicUsize::new(usize::MAX);
 pub struct Drawn {
     /// Boards drawn this time.
     pub boards: usize,
+    /// Handles and legs drawn this time.
+    pub fittings: usize,
     /// Pieces drawn this time.
     pub groups: usize,
     /// Pieces left as they were because they didn't change.
@@ -89,6 +92,7 @@ pub fn draw(
 
     let mut drawn = Drawn {
         boards: 0,
+        fittings: 0,
         groups: 0,
         kept: kept.len(),
     };
@@ -100,7 +104,7 @@ pub fn draw(
             &part,
             group,
             &wanted[group.key.as_str()],
-            &mut drawn.boards,
+            &mut drawn,
         )?;
         drawn.groups += 1;
     }
@@ -139,7 +143,8 @@ fn joinwright_objects(doc: &Bound<'_, PyAny>) -> PyResult<Vec<Found>> {
     Ok(found)
 }
 
-/// Draws one piece as a group of boards in `root`, adding each board to `boards`.
+/// Draws one piece as a group of boards and fittings in `root`, counting them in
+/// `drawn`. A fitting is marked like a board, so it goes with its piece.
 fn draw_group(
     doc: &Bound<'_, PyAny>,
     root: &Bound<'_, PyAny>,
@@ -147,7 +152,7 @@ fn draw_group(
     part: &Bound<'_, PyModule>,
     group: &Group,
     hash: &str,
-    boards: &mut usize,
+    drawn: &mut Drawn,
 ) -> PyResult<()> {
     let py = doc.py();
     // FreeCAD keeps `GuiUp` as 0 or 1, not a bool.
@@ -177,8 +182,33 @@ fn draw_group(
                 .getattr("ViewObject")?
                 .setattr("ShapeColor", solid.color)?;
         }
-        *boards += 1;
-        fail_on_purpose(*boards)?;
+        drawn.boards += 1;
+        fail_on_purpose(drawn.boards)?;
+    }
+    for fitting in &group.fittings {
+        let shape = match fitting.shape {
+            FittingShape::Block(block) => make_box(app, part, &block)?,
+            FittingShape::Cylinder {
+                base,
+                axis,
+                radius,
+                height,
+            } => part.call_method1(
+                "makeCylinder",
+                (radius, height, vector(app, base)?, vector(app, axis)?),
+            )?,
+        };
+        let object = doc.call_method1("addObject", ("Part::Feature", &fitting.key))?;
+        object.setattr("Label", &fitting.label)?;
+        object.setattr("Shape", shape)?;
+        mark(&object, PART_PROPERTY, &fitting.key)?;
+        folder.call_method1("addObject", (&object,))?;
+        if gui_up {
+            object
+                .getattr("ViewObject")?
+                .setattr("ShapeColor", fitting.color)?;
+        }
+        drawn.fittings += 1;
     }
     Ok(())
 }
