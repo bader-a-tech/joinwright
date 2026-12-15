@@ -1,6 +1,6 @@
 [package]
 name = "joinwright-mcp"
-description = "The Joinwright MCP server: design casework from any AI client"
+description = "The Joinwright MCP server, which lets AI agents work in FreeCAD, and the stdio bridge to it"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,7 @@ joinwright-output.workspace = true
 joinwright-check.workspace = true
 joinwright-cad.workspace = true
 joinwright-scene.workspace = true
-rmcp.workspace = true
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -26,7 +26,6 @@ axum.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
-rmcp = { workspace = true, features = ["client"] }
 tokio = { workspace = true, features = ["io-util"] }
 base64.workspace = true
 

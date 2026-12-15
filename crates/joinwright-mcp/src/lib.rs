@@ -2,6 +2,7 @@
 //! call becomes work that FreeCAD's main thread runs, and the server keeps no design
 //! of its own between calls. The furniture design lives in each FreeCAD document.
 
+pub mod bridge;
 pub mod http;
 mod tools;
 mod views;
@@ -12,7 +13,7 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::model::{
     CallToolResult, Implementation, ListResourcesResult, PaginatedRequestParams,
     ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-    ResourceContents, ServerCapabilities, ServerConfig,
+    ResourceContents, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, tool_handler};
@@ -68,15 +69,25 @@ impl JoinwrightServer {
 
     /// A server with `settings`. `run_python` is listed only when they allow it.
     pub fn with_settings(catalog: Catalog, cad: CadHandle, settings: Settings) -> Self {
+        JoinwrightServer {
+            cad,
+            catalog: Arc::new(catalog),
+            tools: Self::router(settings),
+        }
+    }
+
+    /// Every tool a server with `settings` offers, as clients see them listed. The
+    /// bridge lists these while FreeCAD isn't running.
+    pub fn tools(settings: Settings) -> Vec<Tool> {
+        Self::router(settings).list_all()
+    }
+
+    fn router(settings: Settings) -> ToolRouter<JoinwrightServer> {
         let mut tools = Self::furniture_tools() + Self::freecad_tools();
         if !settings.allow_python {
             tools.remove_route("run_python");
         }
-        JoinwrightServer {
-            cad,
-            catalog: Arc::new(catalog),
-            tools,
-        }
+        tools
     }
 
     /// Runs `work` on a blocking thread and returns its result. Building, compiling and
@@ -143,17 +154,44 @@ impl<T: schemars::JsonSchema> schemars::JsonSchema for Checked<T> {
     }
 }
 
+/// What the server says about itself when a client connects. The bridge says the same,
+/// so a client can't tell it from the server.
+pub fn server_info() -> ServerConfig {
+    ServerConfig::new(
+        ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build(),
+    )
+    .with_server_info(Implementation::new("joinwright", env!("CARGO_PKG_VERSION")))
+    .with_instructions(INSTRUCTIONS)
+}
+
+/// The resources the server offers: the catalog.
+fn resources() -> ListResourcesResult {
+    ListResourcesResult::with_all_items(vec![
+        Resource::new(CATALOG_URI, "catalog").with_mime_type("application/json"),
+    ])
+}
+
+/// Reads the resource at `uri` from `catalog`.
+fn read_catalog(catalog: &Catalog, uri: &str) -> Result<ReadResourceResult, McpError> {
+    if uri != CATALOG_URI {
+        return Err(McpError::resource_not_found(
+            "no such resource",
+            Some(serde_json::json!({ "uri": uri })),
+        ));
+    }
+    let text = serde_json::to_string_pretty(catalog).expect("the catalog serializes");
+    Ok(ReadResourceResult::new(vec![
+        ResourceContents::text(text, uri).with_mime_type("application/json"),
+    ]))
+}
+
 #[tool_handler(router = self.tools)]
 impl ServerHandler for JoinwrightServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(
-            ServerCapabilities::builder()
-                .enable_tools()
-                .enable_resources()
-                .build(),
-        )
-        .with_server_info(Implementation::new("joinwright", env!("CARGO_PKG_VERSION")))
-        .with_instructions(INSTRUCTIONS)
+        server_info()
     }
 
     async fn list_resources(
@@ -161,9 +199,7 @@ impl ServerHandler for JoinwrightServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
-        Ok(ListResourcesResult::with_all_items(vec![
-            Resource::new(CATALOG_URI, "catalog").with_mime_type("application/json"),
-        ]))
+        Ok(resources())
     }
 
     async fn read_resource(
@@ -171,17 +207,7 @@ impl ServerHandler for JoinwrightServer {
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
-        if request.uri != CATALOG_URI {
-            return Err(McpError::resource_not_found(
-                "no such resource",
-                Some(serde_json::json!({ "uri": request.uri })),
-            ));
-        }
-        let text = serde_json::to_string_pretty(&*self.catalog).expect("the catalog serializes");
-        Ok(ReadResourceResult::new(vec![
-            ResourceContents::text(text, &request.uri).with_mime_type("application/json"),
-        ])
-        .into())
+        read_catalog(&self.catalog, &request.uri).map(Into::into)
     }
 }
 

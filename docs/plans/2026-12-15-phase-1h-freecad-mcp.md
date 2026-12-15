@@ -104,9 +104,9 @@
 
 **Files:** `crates/joinwright-mcp/src/{bridge.rs,main.rs}`, tests.
 
-- [ ] **Step 1: Tests first.** A bridge pointed at a test HTTP server (built on the fake) lists the same tools as the server and forwards a call and its result unchanged; pointed at a closed port it still lists the tools, and a call returns a tool error with code `FREECAD_NOT_RUNNING` whose message tells the agent to ask the user to start FreeCAD with the Joinwright add-on; when the server comes up later, the next call works without restarting the bridge.
-- [ ] **Step 2: Implement.** `joinwright-mcp` with no arguments runs the bridge to `http://127.0.0.1:47652/mcp`; `--url URL` points elsewhere (loopback only); `--help` explains. The tool list comes from the same router the server uses. The old standalone mode goes away.
-- [ ] **Step 3:** Gates, commit "Bridge stdio clients to FreeCAD".
+- [x] **Step 1: Tests first.** A bridge pointed at a test HTTP server (built on the fake) lists the same tools as the server and forwards a call and its result unchanged; pointed at a closed port it still lists the tools, and a call returns a tool error with code `FREECAD_NOT_RUNNING` whose message tells the agent to ask the user to start FreeCAD with the Joinwright add-on; when the server comes up later, the next call works without restarting the bridge.
+- [x] **Step 2: Implement.** `joinwright-mcp` with no arguments runs the bridge to `http://127.0.0.1:47652/mcp`; `--url URL` points elsewhere (loopback only); `--help` explains. The tool list comes from the same router the server uses. The old standalone mode goes away.
+- [x] **Step 3:** Gates, commit "Bridge stdio clients to FreeCAD".
 
 ### Task 6: Docs
 

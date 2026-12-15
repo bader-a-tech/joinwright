@@ -123,6 +123,27 @@ pub(crate) fn internal_error(detail: &str) -> CallToolResult {
     )
 }
 
+/// The bridge found nothing answering at `url`.
+pub(crate) fn not_running(url: &str) -> CallToolResult {
+    coded(
+        "FREECAD_NOT_RUNNING",
+        format!(
+            "FreeCAD isn't running with Joinwright: nothing answers at {url}. Nothing was done. Please ask the user to start FreeCAD with the Joinwright add-on installed (it says where agents can connect in its Report view), then call this again."
+        ),
+    )
+}
+
+/// The bridge lost FreeCAD at `url` during a call, so it can't say whether the call
+/// was done.
+pub(crate) fn lost(url: &str, detail: &str) -> CallToolResult {
+    coded(
+        "FREECAD_NOT_RUNNING",
+        format!(
+            "The connection to FreeCAD at {url} was lost during this call ({detail}), so it may or may not have been done. FreeCAD may have stopped or restarted. If it is running, read the document (list_documents, list_objects or get_design) before trying again; if it isn't, ask the user to start FreeCAD with the Joinwright add-on installed."
+        ),
+    )
+}
+
 fn coded(code: &str, message: String) -> CallToolResult {
     error(json!({ "code": code, "message": message }), message)
 }
