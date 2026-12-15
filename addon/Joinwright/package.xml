@@ -2,7 +2,7 @@
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>Joinwright</name>
   <description>An MCP server that lets AI agents work in FreeCAD: shapes, booleans, measuring, export and views, plus furniture tools that build cabinets with every hole and fitting, a cut list and a hardware list.</description>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
   <date>2026-12-15</date>
   <maintainer email="95769464+bader-a-tech@users.noreply.github.com">Bader Aldoseri</maintainer>
   <license file="LICENSE-MIT">MIT OR Apache-2.0</license>

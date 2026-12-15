@@ -867,9 +867,9 @@ fn corner(value: &Value) -> [f64; 3] {
 }
 
 /// A kitchen run laid out in a room whose back wall is the line y 0 and whose left wall
-/// is the line x 0: a unit turned a quarter into the corner on the left wall, two units
-/// touching side by side against the back wall past a 50 mm filler, and a wall unit
-/// above the first of them. Each piece must stand in FreeCAD where get_design says it
+/// is the line x 0: a unit turned a quarter onto the left wall, leaving the corner
+/// clear as the design guide says, two units touching side by side against the back
+/// wall past a 50 mm filler, and a wall unit above the first of them. Each piece must stand in FreeCAD where get_design says it
 /// does, and moving one must redraw only that one.
 async fn placement(s: &Session, report: &mut Vec<String>) -> Result<(), String> {
     let doc = s.ok("new_document", json!({ "name": "Room" })).await?["name"]
@@ -879,14 +879,14 @@ async fn placement(s: &Session, report: &mut Vec<String>) -> Result<(), String> 
     // (name, carcass, x, y, z, rotation, world bounds min and max)
     let run = [
         (
-            "Corner unit",
+            "Left unit",
             kitchen_unit(),
             560,
-            -600,
+            -1228,
             0,
             1,
-            [0.0, -600.0, 0.0],
-            [578.0, 0.0, 870.0],
+            [0.0, -1228.0, 0.0],
+            [578.0, -628.0, 870.0],
         ),
         (
             "Base unit 1",
@@ -984,7 +984,7 @@ async fn placement(s: &Session, report: &mut Vec<String>) -> Result<(), String> 
         || format!("pushing Base unit 2 into Base unit 1 should warn once: {pushed}"),
     )?;
     report.push(format!(
-        "a kitchen run placed in a room (a unit turned into the corner, two units side by side, a wall unit above) is drawn where get_design says; place_piece moved one unit in {:.0} ms, redrawing it and keeping the other three; pushed 100 mm into its neighbour it came back with PIECES_OVERLAP",
+        "a kitchen run placed in a room (a unit turned onto the left wall clear of the corner, two units side by side, a wall unit above) is drawn where get_design says; place_piece moved one unit in {:.0} ms, redrawing it and keeping the other three; pushed 100 mm into its neighbour it came back with PIECES_OVERLAP",
         millis(took)
     ));
     Ok(())

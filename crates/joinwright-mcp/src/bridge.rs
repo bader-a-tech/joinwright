@@ -14,7 +14,7 @@ use crate::{
 };
 use joinwright_core::catalog::Catalog;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse,
+    CallToolRequestParams, CallToolResponse, ErrorCode, GetPromptRequestParams, GetPromptResponse,
     ListPromptsResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
     ReadResourceRequestParams, ReadResourceResponse, ServerConfig,
 };
@@ -107,6 +107,12 @@ impl Bridge {
     }
 }
 
+/// FreeCAD runs an older Joinwright that doesn't offer what was asked, such as the
+/// prompts or the design guide. The bridge then answers from its own copy.
+fn older(error: &McpError) -> bool {
+    error.code == ErrorCode::METHOD_NOT_FOUND
+}
+
 /// FreeCAD's server no longer knows the bridge's session, because FreeCAD restarted.
 /// rmcp starts a new session by itself when it sees this; if it couldn't, the request
 /// was never run, so it is safe to connect again and send it once more.
@@ -151,9 +157,11 @@ impl ServerHandler for Bridge {
         if let Ok(connected) = self.connect().await {
             match connected.peer.list_tools(request).await {
                 Ok(listed) => return Ok(listed),
-                Err(ServiceError::McpError(error)) if !session_expired(&error) => {
-                    return Err(error);
+                Err(ServiceError::McpError(error)) if session_expired(&error) => {
+                    self.forget(connected.generation).await;
                 }
+                Err(ServiceError::McpError(error)) if older(&error) => {}
+                Err(ServiceError::McpError(error)) => return Err(error),
                 Err(_) => self.forget(connected.generation).await,
             }
         }
@@ -170,9 +178,11 @@ impl ServerHandler for Bridge {
         if let Ok(connected) = self.connect().await {
             match connected.peer.list_resources(request).await {
                 Ok(listed) => return Ok(listed),
-                Err(ServiceError::McpError(error)) if !session_expired(&error) => {
-                    return Err(error);
+                Err(ServiceError::McpError(error)) if session_expired(&error) => {
+                    self.forget(connected.generation).await;
                 }
+                Err(ServiceError::McpError(error)) if older(&error) => {}
+                Err(ServiceError::McpError(error)) => return Err(error),
                 Err(_) => self.forget(connected.generation).await,
             }
         }
@@ -187,9 +197,13 @@ impl ServerHandler for Bridge {
         if let Ok(connected) = self.connect().await {
             match connected.peer.read_resource(request.clone()).await {
                 Ok(read) => return Ok(read.into()),
-                Err(ServiceError::McpError(error)) if !session_expired(&error) => {
-                    return Err(error);
+                Err(ServiceError::McpError(error)) if session_expired(&error) => {
+                    self.forget(connected.generation).await;
                 }
+                // An older Joinwright may have resources but not this one, such as the guide.
+                Err(ServiceError::McpError(error))
+                    if older(&error) || error.code == ErrorCode::RESOURCE_NOT_FOUND => {}
+                Err(ServiceError::McpError(error)) => return Err(error),
                 Err(_) => self.forget(connected.generation).await,
             }
         }
@@ -204,9 +218,11 @@ impl ServerHandler for Bridge {
         if let Ok(connected) = self.connect().await {
             match connected.peer.list_prompts(request).await {
                 Ok(listed) => return Ok(listed),
-                Err(ServiceError::McpError(error)) if !session_expired(&error) => {
-                    return Err(error);
+                Err(ServiceError::McpError(error)) if session_expired(&error) => {
+                    self.forget(connected.generation).await;
                 }
+                Err(ServiceError::McpError(error)) if older(&error) => {}
+                Err(ServiceError::McpError(error)) => return Err(error),
                 Err(_) => self.forget(connected.generation).await,
             }
         }
@@ -221,9 +237,11 @@ impl ServerHandler for Bridge {
         if let Ok(connected) = self.connect().await {
             match connected.peer.get_prompt(request.clone()).await {
                 Ok(got) => return Ok(got.into()),
-                Err(ServiceError::McpError(error)) if !session_expired(&error) => {
-                    return Err(error);
+                Err(ServiceError::McpError(error)) if session_expired(&error) => {
+                    self.forget(connected.generation).await;
                 }
+                Err(ServiceError::McpError(error)) if older(&error) => {}
+                Err(ServiceError::McpError(error)) => return Err(error),
                 Err(_) => self.forget(connected.generation).await,
             }
         }

@@ -378,3 +378,66 @@ async fn the_bridge_lists_and_reads_the_guide_and_prompt_with_or_without_freecad
     let _ = http.cancel().await;
     freecad.stop().await;
 }
+
+/// A FreeCAD add-on from before prompts and resources: it offers tools only, and
+/// answers anything else with method not found.
+#[derive(Clone)]
+struct OldAddOn;
+
+impl rmcp::ServerHandler for OldAddOn {
+    fn get_info(&self) -> rmcp::model::ServerConfig {
+        rmcp::model::ServerConfig::new(
+            rmcp::model::ServerCapabilities::builder()
+                .enable_tools()
+                .build(),
+        )
+    }
+}
+
+#[tokio::test]
+async fn an_older_freecad_without_prompts_or_resources_gets_the_bridge_s_own() {
+    use rmcp::model::{GetPromptRequestParams, ReadResourceRequestParams};
+    use rmcp::transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    };
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let shutdown = CancellationToken::new();
+    let service = StreamableHttpService::new(
+        || Ok(OldAddOn),
+        LocalSessionManager::default().into(),
+        StreamableHttpServerConfig::default().with_cancellation_token(shutdown.child_token()),
+    );
+    let router = axum::Router::new().route_service("/mcp", service);
+    let stop = shutdown.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(async move { stop.cancelled().await })
+            .await
+    });
+    // FreeCAD itself refuses them.
+    let http = direct(&url(port)).await;
+    assert!(http.list_all_prompts().await.is_err());
+    // The bridge serves its own copies instead.
+    let agent = through_bridge(&url(port)).await;
+    let prompts = agent.list_all_prompts().await.unwrap();
+    assert!(prompts.iter().any(|p| p.name == "design_furniture"));
+    agent
+        .get_prompt(GetPromptRequestParams::new("design_furniture"))
+        .await
+        .unwrap();
+    let resources = agent.list_all_resources().await.unwrap();
+    assert!(
+        resources
+            .iter()
+            .any(|r| r.uri == "joinwright://design-guide")
+    );
+    agent
+        .read_resource(ReadResourceRequestParams::new("joinwright://design-guide"))
+        .await
+        .unwrap();
+    let _ = agent.cancel().await;
+    let _ = http.cancel().await;
+    shutdown.cancel();
+    let _ = server.await;
+}

@@ -76,8 +76,28 @@ A run of two base units with a wall unit over the first:
 
 ### Corners
 
-A corner needs a 90 degree turn. Units on the left wall turn 1, so their fronts face +x: x = their depth puts their backs on the wall, and each runs from its y toward +y for its width. On a right wall, the line x = W, turn them 3: x = W minus their depth, and each runs from its y toward -y.
+A corner needs a 90 degree turn, and the corner itself stays empty. Joinwright has no corner units yet, so nothing stands in the corner square under the worktop.
 
-Where two runs meet, the corner square belongs to one of them. Start the other run past that run's depth plus its fronts, 578 for a 560 deep unit with 18 mm fronts, plus a filler of about 50 mm so the doors and handles clear each other. Joinwright has no corner units yet.
+The rule behind this: no door may open against another cabinet. In front of every door there must be open room at least as deep as the door is wide, so it can swing all the way open. A unit standing in the corner square would face the side of the first unit of the other run, a few centimeters away, and its door could not open. So check every door: the box as wide and high as the door and as deep as the door is wide, in front of it, must be clear of every other cabinet.
 
-For a run on the left wall that reaches the back wall: a 600 wide unit turned 1 at x 560, y -600 fills x 0 to 578 and y -600 to 0, and the run along the back wall starts at x 628.
+With a back wall run and a left wall run of 560 deep units with 18 mm fronts:
+
+- The corner square is 628 by 628: the units' depth plus their fronts, 578, plus a filler of about 50 mm so the doors and handles of the two runs clear each other.
+- The back run starts at x = 628, with rotation 0 and y = -560, and runs toward +x as usual.
+- The left run turns 1, so its fronts face +x, and stands at x = 560 so its backs are on the wall. It starts at y = -628 and runs toward -y. A unit turned 1 runs from its origin toward +y, so its y is where it ends nearest the corner minus its width: the first unit's y is -628 minus its width, and each next unit's y is the one before minus its width.
+- The worktops cover the corner: one along the left wall from the far end of the left run up to the back wall, and one along the back wall from the left worktop's edge to the end of the back run.
+- Wall units in a corner follow the same rule with their own depth: 330 deep units with 18 mm fronts leave a corner square of 398.
+
+An L kitchen with one unit on the left wall and two on the back wall:
+
+| piece | made with | placement |
+|---|---|---|
+| Left unit | add_carcass: 600 wide, 870 high, 560 deep, 150 mm plinth, a drawer over a door | x 560, y -1228, z 0, rotation 1 |
+| Sink unit | add_carcass: 800 wide, 870 high, 560 deep, 150 mm plinth, a pair of doors | x 628, y -560, z 0 |
+| Drawer unit | add_carcass: 600 wide, 870 high, 560 deep, 150 mm plinth, three drawers | x 1428, y -560, z 0 |
+| Left worktop | create_shape: box 600 long, 1228 wide, 38 high | position x 0, y -1228, z 870 |
+| Back worktop | create_shape: box 1428 long, 600 wide, 38 high | position x 600, y -600, z 870 |
+
+The left unit fills x 0 to 578 and y -1228 to -628, and its door faces open floor. The sink unit fills x 628 to 1428 and y -578 to 0, and the drawer unit x 1428 to 2028.
+
+On a right wall, the line x = W, everything is mirrored. The back run ends at x = W - 628. The right run turns 3, so its fronts face -x, and stands at x = W - 560. A unit turned 3 runs from its origin toward -y, so the first unit's y is -628 and each next unit's y is the one before minus that one's width. The right worktop is a box 600 long at x = W - 600, and the back worktop stops there.

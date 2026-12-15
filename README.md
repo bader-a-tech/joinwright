@@ -118,7 +118,7 @@ Before it designs, the agent can read the design guide, the resource `joinwright
 
 ## Good to know
 
-- **Placing cabinets:** the agent stands each cabinet in the room by the front left bottom corner of its carcass, in millimeters, and turns it in quarter turns, so it can lay out a run along a wall, turn the units on the next wall into a corner and hang wall units above. A cabinet the agent doesn't place stands in a row to the right of the placed ones. Cabinets that share space come back with a PIECES_OVERLAP warning. Moving a cabinet never changes its cut list or hardware. A worktop is a plain FreeCAD box for now, and there are no corner units yet.
+- **Placing cabinets:** the agent stands each cabinet in the room by the front left bottom corner of its carcass, in millimeters, and turns it in quarter turns, so it can lay out a run along a wall, turn the units on the next wall round a corner, leaving the corner itself clear so every door can open, and hang wall units above. A cabinet the agent doesn't place stands in a row to the right of the placed ones. Cabinets that share space come back with a PIECES_OVERLAP warning. Moving a cabinet never changes its cut list or hardware. A worktop is a plain FreeCAD box for now, and there are no corner units yet.
 - **Hand edits:** editing a cabinet's boards by hand works until the agent next changes that cabinet, which redraws them. The rest of the document is never touched.
 - **Settings**, set in the environment FreeCAD starts in:
   - `JOINWRIGHT_PORT` changes the port (47652 by default). Give the bridge `"args": ["--url", "http://127.0.0.1:PORT/mcp"]` to match.

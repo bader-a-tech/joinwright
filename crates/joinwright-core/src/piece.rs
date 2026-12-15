@@ -45,7 +45,8 @@ impl Piece {
 
     /// The smallest box in the room that holds every part, where the piece's placement
     /// puts it, or `None` for an empty piece. An unplaced piece is taken to stand at the
-    /// room's origin.
+    /// room's origin here, unturned; a viewer really stands it in the row of unplaced
+    /// pieces, where `joinwright_scene::layout` puts it, so use that for where it is drawn.
     pub fn world_bounds(&self) -> Option<Aabb> {
         let placement = self.placement.unwrap_or_default();
         self.bounds().map(|bounds| placement.aabb(&bounds))

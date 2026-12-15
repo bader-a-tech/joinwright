@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-cad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "joinwright-core",
  "joinwright-engine",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-check"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "joinwright-core",
  "joinwright-joinery",
@@ -715,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "regex",
@@ -727,7 +727,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "joinwright-check",
  "joinwright-core",
@@ -740,7 +740,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-freecad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "joinwright-cad",
  "joinwright-core",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-joinery"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "joinwright-core",
  "joinwright-output",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-output"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "joinwright-core",
  "joinwright-joinery",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "joinwright-scene"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "joinwright-core",
  "joinwright-engine",
@@ -1844,7 +1844,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rmcp",
  "serde_json",
