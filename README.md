@@ -8,7 +8,7 @@ On top of that it has furniture tools. Ask for a cabinet and you get real FreeCA
 
 It is free, open source and written in Rust. FreeCAD stays the CAD program; Joinwright is how an agent uses it.
 
-![Kitchen units an agent made in FreeCAD](docs/images/kitchen.png)
+![An L-shaped kitchen an agent laid out in FreeCAD](docs/images/kitchen.png)
 
 ## What you can ask for
 
