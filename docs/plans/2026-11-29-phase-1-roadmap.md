@@ -14,7 +14,7 @@ Phase 1 is too big for one implementation plan, so I split it into eight plans. 
 | 1E | Assembly planner | A checked, physically possible build order |
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
 
-Progress: plans 1A, 1B1, 1B2, 1D, 1C and 1H are done, and 1G continues on top of 1H. 1G1 is done: plinths, legs, doors, drawers, handles and proportion warnings. Next come 1G2 (rooms and placing furniture in them) and then 1G3. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening, shelf spacing and cam clearance checks in the template, engine limits and id rules), so the code is the source of truth where the two differ.
+Progress: plans 1A, 1B1, 1B2, 1D, 1C and 1H are done, and 1G continues on top of 1H. 1G1 is done: plinths, legs, doors, drawers, handles and proportion warnings. 1G2 has started with placement: pieces stand where the agent puts them, turned in quarter turns, with a PIECES_OVERLAP warning and a design guide for agents. The rest of 1G2 (add_pieces, worktops, desks and hanging rails) and then 1G3 come next. Review fixes went beyond their original text (overflow policy, catalog validation, rejected unknown keys, up-front geometry checks, board fit checks, CSV hardening, shelf spacing and cam clearance checks in the template, engine limits and id rules), so the code is the source of truth where the two differ.
 
 ## FreeCAD instead of an app of my own
 

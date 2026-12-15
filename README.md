@@ -16,6 +16,7 @@ It is free, open source and written in Rust. FreeCAD stays the CAD program; Join
 - "Measure the distance between these two parts."
 - "Add a 600 mm kitchen base unit on a plinth, with a drawer over a door and bar handles. Then give me the cut list and what hardware to buy."
 - "Make a chest of four drawers on legs, 800 wide, in white melamine."
+- "Lay out a kitchen along my 2.4 m back wall, with wall units over the base units and two more base units round the corner."
 - "Show me the model from the front."
 
 ## Install
@@ -92,8 +93,9 @@ Lengths are in millimeters and angles in degrees. Every tool that works on a doc
 |---|---|
 | `get_catalog` | The materials, edge bands, fittings and rules the other furniture tools use |
 | `add_carcass`, `update_carcass` | Add or change a cabinet: size, material, back, shelves, plinth or legs, doors, drawers and handles |
+| `place_piece` | Stand a cabinet where it goes in the room, turned to face the right way |
 | `rename_piece`, `remove_piece` | Rename or remove a cabinet |
-| `get_design` | Every cabinet and board with its label, size and position |
+| `get_design` | Every cabinet with where it stands in the room, and every board with its label, size and position |
 | `get_cut_list`, `get_hardware_list` | What to cut and what fittings to buy, as rows and CSV |
 | `export_project`, `import_project` | The whole furniture design as JSON |
 
@@ -102,6 +104,8 @@ Lengths are in millimeters and angles in degrees. Every tool that works on a doc
 The agent says what it wants: "a 600 wide base unit in 18 mm white melamine, a plinth, a 140 mm drawer over a left hinged door, bar handles". Joinwright's engine works out every board, every cam lock, dowel, hinge cup, runner and handle hole on the 32 mm system, and checks the result: parts that overlap, holes that collide, panels too big for a sheet, loose parts. A change that breaks a rule is refused with every problem listed, so the agent can fix it and try again. A design that works but isn't wise, such as a shelf that would sag or a door too wide, is kept and comes back with a warning.
 
 The furniture design is saved inside the FreeCAD file, in a group labelled "Joinwright". Each cabinet is a group of boards labelled like the cut list, such as "Base unit: A side". Handles and legs are drawn as simple dark grey shapes that show where they go.
+
+Before it designs, the agent can read the design guide, the resource `joinwright://design-guide`, or start from the `design_furniture` prompt. It has the sizes I start from for kitchens, wardrobes, bookcases and desks, and how to lay cabinets out along a wall. Joinwright builds the cabinets; the agent decides their sizes and where they stand.
 
 ## How it keeps your work safe
 
@@ -114,7 +118,7 @@ The furniture design is saved inside the FreeCAD file, in a group labelled "Join
 
 ## Good to know
 
-- **Placing cabinets:** the cabinets you add stand side by side in a row. Arranging them in a room (along walls, in corners) isn't supported yet.
+- **Placing cabinets:** the agent stands each cabinet in the room by the front left bottom corner of its carcass, in millimeters, and turns it in quarter turns, so it can lay out a run along a wall, turn the units on the next wall into a corner and hang wall units above. A cabinet the agent doesn't place stands in a row to the right of the placed ones. Cabinets that share space come back with a PIECES_OVERLAP warning. Moving a cabinet never changes its cut list or hardware. A worktop is a plain FreeCAD box for now, and there are no corner units yet.
 - **Hand edits:** editing a cabinet's boards by hand works until the agent next changes that cabinet, which redraws them. The rest of the document is never touched.
 - **Settings**, set in the environment FreeCAD starts in:
   - `JOINWRIGHT_PORT` changes the port (47652 by default). Give the bridge `"args": ["--url", "http://127.0.0.1:PORT/mcp"]` to match.
