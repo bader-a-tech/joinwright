@@ -14,6 +14,12 @@ async fn the_server_introduces_itself() {
             .unwrap_or_default()
             .contains("get_catalog")
     );
+    assert!(
+        info.instructions
+            .as_deref()
+            .unwrap_or_default()
+            .contains("document")
+    );
     h.stop().await;
 }
 

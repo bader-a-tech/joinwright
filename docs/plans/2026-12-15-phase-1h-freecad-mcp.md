@@ -78,9 +78,9 @@
 
 **Files:** `crates/joinwright-mcp/src/{lib.rs,tools/furniture.rs,views.rs}`, its tests.
 
-- [ ] **Step 1: Tests first** (port the existing integration tests to a server built on `CadHandle::inline(FakeCad)`): every furniture tool takes `document` (the FreeCAD document name; `new_document` first). `add_carcass` stores the project JSON in the document and draws it; a second server built on the same fake sees the same design (the document is the source of truth); `undo` (Task 3's FreeCAD undo) restores the previous design; refusals leave the document unchanged; `get_cut_list`, `get_hardware_list`, `export_project`, `import_project` work per document. Two documents hold two independent designs.
-- [ ] **Step 2: Implement.** The server keeps no engine between calls: each furniture call reads the design from the document, builds an `Engine` from it (`Engine::load`), applies the command, and on success writes the new project JSON and the redrawn scene in one transaction. Remove the engine's own undo and redo tools from MCP (FreeCAD's undo replaces them) and the `--project` autosave. Keep `INVALID_ARGUMENTS`, the error codes and the change list in results.
-- [ ] **Step 3:** Gates, commit "Keep the furniture design in the FreeCAD document".
+- [x] **Step 1: Tests first** (port the existing integration tests to a server built on `CadHandle::inline(FakeCad)`): every furniture tool takes `document` (the FreeCAD document name; `new_document` first). `add_carcass` stores the project JSON in the document and draws it; a second server built on the same fake sees the same design (the document is the source of truth); `undo` (Task 3's FreeCAD undo) restores the previous design; refusals leave the document unchanged; `get_cut_list`, `get_hardware_list`, `export_project`, `import_project` work per document. Two documents hold two independent designs.
+- [x] **Step 2: Implement.** The server keeps no engine between calls: each furniture call reads the design from the document, builds an `Engine` from it (`Engine::load`), applies the command, and on success writes the new project JSON and the redrawn scene in one transaction. Remove the engine's own undo and redo tools from MCP (FreeCAD's undo replaces them) and the `--project` autosave. Keep `INVALID_ARGUMENTS`, the error codes and the change list in results.
+- [x] **Step 3:** Gates, commit "Keep the furniture design in the FreeCAD document".
 
 ### Task 3: General FreeCAD tools
 

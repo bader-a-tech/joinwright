@@ -1,5 +1,6 @@
 mod common;
 
+use common::{DOC, add};
 use joinwright_core::catalog::Catalog;
 use joinwright_core::template::Template;
 use joinwright_engine::{Command, Engine};
@@ -8,12 +9,12 @@ use serde_json::{Value, json};
 
 async fn with_bookcase() -> common::Harness {
     let h = common::start().await;
-    h.ok(
-        "add_carcass",
-        json!({ "name": "Bookcase", "carcass": common::bookcase() }),
-    )
-    .await;
+    h.ok("add_carcass", add("Bookcase")).await;
     h
+}
+
+fn doc() -> Value {
+    json!({ "document": DOC })
 }
 
 /// The reference bookcase built straight through the engine, for comparing CSV text.
@@ -33,7 +34,7 @@ fn engine_with_bookcase() -> Engine {
 #[tokio::test]
 async fn the_hardware_list_counts_every_fitting() {
     let h = with_bookcase().await;
-    let list = h.ok("get_hardware_list", json!({})).await;
+    let list = h.ok("get_hardware_list", doc()).await;
     let counts: Vec<(&str, u64)> = list["rows"]
         .as_array()
         .unwrap()
@@ -63,7 +64,7 @@ async fn the_hardware_list_counts_every_fitting() {
 #[tokio::test]
 async fn the_cut_list_gives_every_part_with_its_banding() {
     let h = with_bookcase().await;
-    let list = h.ok("get_cut_list", json!({})).await;
+    let list = h.ok("get_cut_list", doc()).await;
     let rows = list["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 8);
     let a = rows.iter().find(|row| row["label"] == "A").unwrap();
@@ -88,67 +89,74 @@ async fn the_cut_list_gives_every_part_with_its_banding() {
 }
 
 #[tokio::test]
-async fn an_exported_project_imports_into_a_fresh_server() {
+async fn an_exported_project_imports_into_a_fresh_freecad() {
     let old = with_bookcase().await;
     let mut wider = common::bookcase();
     wider["width"] = json!(900);
-    old.ok("update_carcass", json!({ "piece_id": 0, "carcass": wider }))
-        .await;
-    let exported = old.ok("export_project", json!({})).await;
+    old.ok(
+        "update_carcass",
+        json!({ "document": DOC, "piece_id": 0, "carcass": wider }),
+    )
+    .await;
+    let mut exported = old.ok("export_project", doc()).await;
     assert_eq!(exported["project"]["schema_version"], 1);
     assert_eq!(exported["project"]["pieces"][0]["width"], "900");
-    let mut before = old.ok("get_design", json!({})).await;
+    let before = old.design().await;
     old.stop().await;
 
     let new = common::start().await;
+    exported["document"] = json!(DOC);
     let imported = new.ok("import_project", exported).await;
-    assert_eq!(imported["revision"], 1);
     let changes = imported["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 8);
     assert!(changes.iter().all(|c| c["change"] == "added"));
+    assert_eq!(new.design().await, before);
 
-    let mut after = new.ok("get_design", json!({})).await;
-    before.as_object_mut().unwrap().remove("revision");
-    after.as_object_mut().unwrap().remove("revision");
-    assert_eq!(after, before);
-
-    // A loaded project starts a fresh history.
-    let error = new.refused("undo", json!({})).await;
-    assert_eq!(error["code"], "NOTHING_TO_UNDO");
+    // An import is one step in FreeCAD's undo history like any other change.
+    new.undo().await;
+    assert_eq!(new.design().await["pieces"], json!([]));
     new.stop().await;
 }
 
 #[tokio::test]
 async fn a_bad_project_is_refused_and_changes_nothing() {
     let h = with_bookcase().await;
-    let before = h.ok("get_design", json!({})).await;
+    let before = h.design().await;
+    let export = || async { h.ok("export_project", doc()).await };
+    let import = |mut project: Value| {
+        project["document"] = json!(DOC);
+        project
+    };
 
-    let mut newer = h.ok("export_project", json!({})).await;
+    let mut newer = export().await;
     newer["project"]["schema_version"] = json!(99);
-    let error = h.refused("import_project", newer).await;
+    let error = h.refused("import_project", import(newer)).await;
     assert_eq!(error["code"], "INVALID_PROJECT");
     assert!(error["message"].as_str().unwrap().contains("99"), "{error}");
 
     let error = h
-        .refused("import_project", json!({ "project": { "nonsense": true } }))
+        .refused(
+            "import_project",
+            json!({ "document": DOC, "project": { "nonsense": true } }),
+        )
         .await;
     assert_eq!(error["code"], "INVALID_PROJECT");
 
-    let mut duplicated = h.ok("export_project", json!({})).await;
+    let mut duplicated = export().await;
     let piece = duplicated["project"]["pieces"][0].clone();
     duplicated["project"]["pieces"]
         .as_array_mut()
         .unwrap()
         .push(piece);
-    let error = h.refused("import_project", duplicated).await;
+    let error = h.refused("import_project", import(duplicated)).await;
     assert_eq!(error["code"], "INVALID_PROJECT");
 
-    let mut other_catalog = h.ok("export_project", json!({})).await;
+    let mut other_catalog = export().await;
     other_catalog["project"]["catalog_version"] = json!("1999.1.0");
-    let error = h.refused("import_project", other_catalog).await;
+    let error = h.refused("import_project", import(other_catalog)).await;
     assert_eq!(error["code"], "CATALOG_MISMATCH");
 
-    assert_eq!(h.ok("get_design", json!({})).await, before);
+    assert_eq!(h.design().await, before);
     h.stop().await;
 }
 
@@ -156,9 +164,10 @@ async fn a_bad_project_is_refused_and_changes_nothing() {
 async fn malformed_import_arguments_are_invalid_arguments() {
     let h = common::start().await;
     for arguments in [
-        json!({}),
-        json!({ "project": "not an object" }),
-        json!({ "project": {}, "extra": 1 }),
+        json!({ "document": DOC }),
+        json!({ "project": {} }),
+        json!({ "document": DOC, "project": "not an object" }),
+        json!({ "document": DOC, "project": {}, "extra": 1 }),
     ] {
         let error = h.refused("import_project", arguments.clone()).await;
         assert_eq!(error["code"], "INVALID_ARGUMENTS", "{arguments}");
@@ -170,11 +179,11 @@ async fn malformed_import_arguments_are_invalid_arguments() {
 async fn outputs_of_an_empty_design_are_empty() {
     let h = common::start().await;
     for tool in ["get_cut_list", "get_hardware_list"] {
-        let list = h.ok(tool, json!({})).await;
+        let list = h.ok(tool, doc()).await;
         assert_eq!(list["rows"], json!([]), "{tool}");
         assert_eq!(list["csv"].as_str().unwrap().lines().count(), 1, "{tool}");
     }
-    let exported = h.ok("export_project", json!({})).await;
+    let exported = h.ok("export_project", doc()).await;
     assert_eq!(exported["project"]["pieces"], json!([]));
     h.stop().await;
 }
@@ -213,13 +222,14 @@ async fn the_output_tools_are_described() {
 #[tokio::test]
 async fn a_project_from_the_previous_catalog_imports_and_exports_with_the_new_one() {
     let old = with_bookcase().await;
-    let mut exported = old.ok("export_project", json!({})).await;
+    let mut exported = old.ok("export_project", doc()).await;
     old.stop().await;
     exported["project"]["catalog_version"] = json!("2026.11.0");
+    exported["document"] = json!(DOC);
 
     let new = common::start().await;
     new.ok("import_project", exported).await;
-    let again = new.ok("export_project", json!({})).await;
+    let again = new.ok("export_project", doc()).await;
     assert_eq!(again["project"]["catalog_version"], "2026.12.0");
     new.stop().await;
 }

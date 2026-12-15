@@ -13,6 +13,8 @@ joinwright-core = { workspace = true, features = ["schema"] }
 joinwright-engine.workspace = true
 joinwright-output.workspace = true
 joinwright-check.workspace = true
+joinwright-cad.workspace = true
+joinwright-scene.workspace = true
 rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true

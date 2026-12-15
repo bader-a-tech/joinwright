@@ -1,22 +1,48 @@
 #![allow(dead_code)]
 
+use joinwright_cad::fake::FakeCad;
+use joinwright_cad::{Cad, CadHandle};
 use joinwright_core::catalog::Catalog;
 use joinwright_mcp::JoinwrightServer;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
 use rmcp::{RoleClient, ServiceExt};
-use serde_json::Value;
+use serde_json::{Value, json};
+
+/// The document every harness starts with.
+pub const DOC: &str = "Shop";
 
 pub struct Harness {
     pub client: RunningService<RoleClient, ()>,
+    /// The fake FreeCAD behind the server.
+    pub cad: CadHandle,
     server: tokio::task::JoinHandle<()>,
 }
 
-pub async fn start() -> Harness {
-    start_with(JoinwrightServer::new(Catalog::builtin())).await
+/// A fake FreeCAD with the document `DOC` open.
+pub async fn fake() -> CadHandle {
+    let cad = CadHandle::inline(FakeCad::new());
+    let made = cad
+        .run(|cad| cad.new_document(DOC).map(|doc| doc.name))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(made, DOC);
+    cad
 }
 
-pub async fn start_with(server: JoinwrightServer) -> Harness {
+pub fn server(cad: CadHandle) -> JoinwrightServer {
+    JoinwrightServer::new(Catalog::builtin(), cad)
+}
+
+/// A server on a fresh fake FreeCAD with `DOC` open, and a client connected to it.
+pub async fn start() -> Harness {
+    start_on(fake().await).await
+}
+
+/// A server on `cad`, and a client connected to it.
+pub async fn start_on(cad: CadHandle) -> Harness {
+    let server = server(cad.clone());
     let (server_io, client_io) = tokio::io::duplex(1 << 20);
     let task = tokio::spawn(async move {
         let running = server.serve(server_io).await.expect("server starts");
@@ -25,6 +51,7 @@ pub async fn start_with(server: JoinwrightServer) -> Harness {
     let client = ().serve(client_io).await.expect("client connects");
     Harness {
         client,
+        cad,
         server: task,
     }
 }
@@ -57,6 +84,33 @@ impl Harness {
         result.structured_content.expect("structured error")
     }
 
+    /// Runs `job` on the fake FreeCAD directly, as the user or another tool would.
+    pub async fn cad<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut dyn Cad) -> T + Send + 'static,
+    ) -> T {
+        self.cad.run(job).await.expect("the fake answers")
+    }
+
+    /// FreeCAD's undo on `DOC`, as Ctrl+Z.
+    pub async fn undo(&self) {
+        self.cad(|cad| cad.undo(DOC))
+            .await
+            .expect("something to undo");
+    }
+
+    /// FreeCAD's redo on `DOC`.
+    pub async fn redo(&self) {
+        self.cad(|cad| cad.redo(DOC))
+            .await
+            .expect("something to redo");
+    }
+
+    /// The design `get_design` shows for `DOC`.
+    pub async fn design(&self) -> Value {
+        self.ok("get_design", json!({ "document": DOC })).await
+    }
+
     pub async fn stop(self) {
         let _ = self.client.cancel().await;
         let _ = self.server.await;
@@ -65,7 +119,7 @@ impl Harness {
 
 /// The reference bookcase in tool JSON, with lengths as numbers the way AI clients write them.
 pub fn bookcase() -> Value {
-    serde_json::json!({
+    json!({
         "width": 800, "height": 2000, "depth": 300,
         "material": "melamine-white-18",
         "top_bottom": "between_sides",
@@ -75,4 +129,9 @@ pub fn bookcase() -> Value {
         "fixed_shelves": [1000],
         "adjustable_shelves": [400, 1500]
     })
+}
+
+/// `add_carcass` arguments for the reference bookcase called `name`, in `DOC`.
+pub fn add(name: &str) -> Value {
+    json!({ "document": DOC, "name": name, "carcass": bookcase() })
 }

@@ -11,6 +11,7 @@ repository = "https://github.com/bader-a-tech/joinwright"
 authors = ["Bader Aldoseri"]
 
 [workspace.dependencies]
+joinwright-cad = { path = "crates/joinwright-cad" }
 joinwright-check = { path = "crates/joinwright-check" }
 joinwright-core = { path = "crates/joinwright-core" }
 joinwright-engine = { path = "crates/joinwright-engine" }

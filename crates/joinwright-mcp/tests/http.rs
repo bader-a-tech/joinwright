@@ -1,5 +1,7 @@
 //! The HTTP transport, served in-process on a free port and spoken to over raw TCP.
 
+use joinwright_cad::CadHandle;
+use joinwright_cad::fake::FakeCad;
 use joinwright_core::catalog::Catalog;
 use joinwright_mcp::JoinwrightServer;
 use joinwright_mcp::http::{MAX_REQUEST_BODY_BYTES, serve};
@@ -20,7 +22,7 @@ async fn start() -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let shutdown = CancellationToken::new();
-    let server = JoinwrightServer::new(Catalog::builtin());
+    let server = JoinwrightServer::new(Catalog::builtin(), CadHandle::inline(FakeCad::new()));
     let task = tokio::spawn(serve(server, listener, shutdown.clone()));
     Running {
         address,

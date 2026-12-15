@@ -1,19 +1,24 @@
 //! The joinwright-mcp binary: the Joinwright MCP server over stdio or local HTTP.
 //! Stdout carries JSON-RPC over stdio, so everything else goes to stderr.
+//!
+//! For now it works on an in-memory FreeCAD, the same fake the tests use, so the tools
+//! can be tried without FreeCAD; nothing is saved. When the server runs inside FreeCAD,
+//! this binary becomes the bridge that lets stdio clients reach it there.
 
+use joinwright_cad::CadHandle;
+use joinwright_cad::fake::FakeCad;
 use joinwright_core::catalog::Catalog;
 use joinwright_mcp::JoinwrightServer;
 use rmcp::ServiceExt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-Usage: joinwright-mcp [--project PATH] [--http [ADDRESS]]
+Usage: joinwright-mcp [--http [ADDRESS]]
 
-  --project PATH    Load the design from PATH if it exists, and save it there after
-                    every kept change. Run only one server on a project file
-                    at a time; two would overwrite each other's designs.
+Serves the Joinwright tools on an in-memory FreeCAD, for trying them out.
+Nothing is saved.
+
   --http [ADDRESS]  Serve Streamable HTTP at http://ADDRESS/mcp instead of stdio.
                     ADDRESS must be 127.0.0.1, [::1] or localhost with a port,
                     such as 127.0.0.1:8765 (the default), [::1]:8765 or
@@ -27,8 +32,6 @@ const DEFAULT_HTTP: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::
 /// What the command line asked for.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Options {
-    /// The project file to load and save, if any.
-    project: Option<PathBuf>,
     /// Serve HTTP on this address instead of stdio.
     http: Option<SocketAddr>,
     /// Print the usage and exit.
@@ -42,17 +45,6 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => options.help = true,
-            "--project" => {
-                if options.project.is_some() {
-                    return Err("--project can be given only once".to_string());
-                }
-                // A flag where the path should be means the path was left out; taking
-                // it as a file name would hide the mistake and swallow the flag.
-                let path = args
-                    .next_if(|next| !next.starts_with('-'))
-                    .ok_or("--project needs a path")?;
-                options.project = Some(PathBuf::from(path));
-            }
             "--http" => {
                 if options.http.is_some() {
                     return Err("--http can be given only once".to_string());
@@ -115,16 +107,7 @@ async fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let server = match &options.project {
-        Some(path) => match JoinwrightServer::with_project_file(Catalog::builtin(), path) {
-            Ok(server) => server,
-            Err(error) => {
-                eprintln!("joinwright-mcp: {error}");
-                return ExitCode::FAILURE;
-            }
-        },
-        None => JoinwrightServer::new(Catalog::builtin()),
-    };
+    let server = JoinwrightServer::new(Catalog::builtin(), CadHandle::inline(FakeCad::new()));
     let outcome = match options.http {
         Some(address) => serve_http(server, address).await,
         None => serve_stdio(server).await,
@@ -174,7 +157,6 @@ async fn serve_http(server: JoinwrightServer, address: SocketAddr) -> Result<(),
 mod tests {
     use super::*;
     use std::net::SocketAddr;
-    use std::path::PathBuf;
 
     fn parse(args: &[&str]) -> Result<Options, String> {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
@@ -186,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn with_no_arguments_it_serves_stdio_without_a_file() {
+    fn with_no_arguments_it_serves_stdio() {
         assert_eq!(parse(&[]).unwrap(), Options::default());
         assert_eq!(parse(&[]).unwrap().http, None);
     }
@@ -194,9 +176,7 @@ mod tests {
     #[test]
     fn http_defaults_to_the_local_port() {
         assert_eq!(parse(&["--http"]).unwrap().http, http("127.0.0.1:8765"));
-        let both = parse(&["--http", "--project", "p.json"]).unwrap();
-        assert_eq!(both.http, http("127.0.0.1:8765"));
-        assert_eq!(both.project, Some(PathBuf::from("p.json")));
+        assert!(parse(&["--http", "--http"]).unwrap_err().contains("once"));
     }
 
     #[test]
@@ -243,25 +223,19 @@ mod tests {
     }
 
     #[test]
-    fn project_takes_a_path() {
-        let options = parse(&["--project", "p.json"]).unwrap();
-        assert_eq!(options.project, Some(PathBuf::from("p.json")));
-        assert!(parse(&["--project"]).unwrap_err().contains("--project"));
-        // A flag where the path should be is a forgotten path, not a file name.
-        let error = parse(&["--project", "--http"]).unwrap_err();
-        assert!(error.contains("--project needs a path"), "{error}");
-        assert!(parse(&["--project", "-h"]).is_err());
+    fn the_design_file_option_is_gone() {
+        // The design lives in the FreeCAD document now.
+        assert!(
+            parse(&["--project", "p.json"])
+                .unwrap_err()
+                .contains("--project")
+        );
     }
 
     #[test]
     fn unknown_arguments_are_refused() {
         assert!(parse(&["--colour"]).unwrap_err().contains("--colour"));
         assert!(parse(&["stray"]).unwrap_err().contains("stray"));
-        assert!(
-            parse(&["--project", "a", "--project", "b"])
-                .unwrap_err()
-                .contains("once")
-        );
     }
 
     #[test]

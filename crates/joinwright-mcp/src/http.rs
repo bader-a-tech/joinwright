@@ -13,7 +13,8 @@ use tokio_util::sync::CancellationToken;
 pub const MAX_REQUEST_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 /// Serves `server` on `listener` until `shutdown` is cancelled. Every session gets a
-/// clone of the server, and clones share one engine, so all clients see one design.
+/// clone of the server, and clones share one FreeCAD, so all clients see the same
+/// documents.
 ///
 /// The server has no authentication, so it trusts only local callers. rmcp's default
 /// allowed hosts are the loopback names, so a request whose `Host` is anything else

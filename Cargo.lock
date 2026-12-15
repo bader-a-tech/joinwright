@@ -624,10 +624,12 @@ name = "joinwright-mcp"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "joinwright-cad",
  "joinwright-check",
  "joinwright-core",
  "joinwright-engine",
  "joinwright-output",
+ "joinwright-scene",
  "rmcp",
  "schemars",
  "serde",

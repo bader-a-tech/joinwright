@@ -1,5 +1,6 @@
 //! The JSON shapes tools return.
 
+use joinwright_cad::{CadError, CadErrorKind, DrawReport};
 use joinwright_core::geometry::{Direction, Vec3};
 use joinwright_core::material::MaterialId;
 use joinwright_core::part::{Part, Role};
@@ -17,17 +18,20 @@ pub(crate) fn structured(value: &impl Serialize) -> CallToolResult {
     CallToolResult::structured(serde_json::to_value(value).expect("tool results always serialize"))
 }
 
-/// A kept change. With a project file, `saved` says whether it reached the file and,
-/// if not, `save_error` says why; the change is kept in memory either way.
-pub(crate) fn applied(applied: &Applied, saved: Option<Result<(), String>>) -> CallToolResult {
+/// A kept change: the piece it added, every part it touched and its warnings, and with
+/// `drawn` what was drawn in FreeCAD. A change that changed nothing has no `drawn`.
+///
+/// The engine's revision is left out. The engine is rebuilt from the document for
+/// every call, so its count would always be 1 and mean nothing.
+pub(crate) fn applied(applied: &Applied, drawn: Option<&DrawReport>) -> CallToolResult {
     let mut body = serde_json::to_value(applied).expect("applied changes serialize");
-    match saved {
-        Some(Ok(())) => body["saved"] = json!(true),
-        Some(Err(reason)) => {
-            body["saved"] = json!(false);
-            body["save_error"] = json!(reason);
-        }
-        None => {}
+    let fields = body.as_object_mut().expect("applied changes are an object");
+    fields.remove("revision");
+    if let Some(drawn) = drawn {
+        fields.insert(
+            "drawn".to_string(),
+            serde_json::to_value(drawn).expect("draw reports serialize"),
+        );
     }
     CallToolResult::structured(body)
 }
@@ -60,6 +64,38 @@ pub(crate) fn invalid_project(error: &ProjectError) -> CallToolResult {
 /// A cut list or hardware list that could not be made. A valid design never gives one.
 pub(crate) fn output_failed(error: &impl std::fmt::Display) -> CallToolResult {
     coded("OUTPUT_FAILED", error.to_string())
+}
+
+/// What FreeCAD refused or failed to do, with a code for each kind of [`CadError`].
+pub(crate) fn cad_error(error: &CadError) -> CallToolResult {
+    let code = match error.kind {
+        CadErrorKind::NoDocument => "NO_DOCUMENT",
+        CadErrorKind::NoObject => "NO_OBJECT",
+        CadErrorKind::InvalidArgument => "INVALID_ARGUMENTS",
+        CadErrorKind::NotPossible => "NOT_POSSIBLE",
+        CadErrorKind::NoGui => "NO_GUI",
+        CadErrorKind::Disabled => "DISABLED",
+        CadErrorKind::Failed => "FREECAD_FAILED",
+    };
+    let mut message = error.message.clone();
+    if error.kind == CadErrorKind::NoDocument {
+        message.push_str("; list_documents shows the open documents and their names");
+    }
+    coded(code, message)
+}
+
+/// The furniture design stored in a document that can't be read or no longer passes
+/// its checks, such as after a hand edit of its property.
+pub(crate) fn invalid_stored_design(
+    document: &str,
+    why: &impl std::fmt::Display,
+) -> CallToolResult {
+    coded(
+        "INVALID_STORED_DESIGN",
+        format!(
+            "the furniture design stored in document {document:?} can't be used ({why}); undo the change that broke it, or replace the design with import_project"
+        ),
+    )
 }
 
 /// Work on the engine that panicked or never finished. It is a bug in Joinwright, not
@@ -96,10 +132,10 @@ fn error(body: Value, message: String) -> CallToolResult {
     result
 }
 
-/// The whole current design.
+/// The whole design in one document.
 #[derive(Serialize)]
 pub(crate) struct Design<'a> {
-    revision: u64,
+    document: &'a str,
     catalog_version: &'a str,
     pieces: Vec<PieceView<'a>>,
 }
@@ -132,7 +168,7 @@ struct PartView<'a> {
     edge_banding: Vec<Direction>,
 }
 
-pub(crate) fn design(engine: &Engine) -> Design<'_> {
+pub(crate) fn design<'a>(document: &'a str, engine: &'a Engine) -> Design<'a> {
     let project = engine.project();
     let pieces = project
         .pieces
@@ -155,7 +191,7 @@ pub(crate) fn design(engine: &Engine) -> Design<'_> {
         })
         .collect();
     Design {
-        revision: engine.revision(),
+        document,
         catalog_version: &project.catalog_version,
         pieces,
     }
