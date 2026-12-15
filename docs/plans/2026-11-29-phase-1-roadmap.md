@@ -9,6 +9,7 @@ Phase 1 is too big for one implementation plan, so I split it into eight plans. 
 | 1B2 | Validators, command engine with undo | Validated designs, rejected changes explained |
 | 1D | MCP server over stdio and HTTP | Any MCP client designs a carcass end to end and gets the cut list and hardware list |
 | 1C | Joinwright for FreeCAD: a Rust add-on that draws the design live in FreeCAD | Ask an AI for a bookcase and watch it appear in FreeCAD, every hole and groove included |
+| 1H | Joinwright as FreeCAD's MCP server: general FreeCAD tools for any AI agent, with the furniture tools on top | An agent works in the open FreeCAD document, furniture included |
 | 1G | More furniture: doors, drawers, plinths, then tables, wardrobes and kitchens, with proportion and spacing rules | An AI designs good-looking furniture, not just boxes |
 | 1E | Assembly planner | A checked, physically possible build order |
 | 1F | Sheet layouts, label sheet, client booklet, Fluent translations in English and Russian | A printable PDF booklet in both languages |
