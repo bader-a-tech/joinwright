@@ -23,7 +23,7 @@ The build order is in the [phase 1 roadmap](docs/plans/2026-11-29-phase-1-roadma
 
 Joinwright is a FreeCAD add-on for Windows. I test it with FreeCAD 26.3.
 
-**From a release zip:** unzip it into the `Mod` folder of your FreeCAD, so you get `Mod/Joinwright` with `InitGui.py`, `joinwright_freecad.pyd` and `joinwright-mcp.exe` in it. Then start FreeCAD.
+**From a release zip** (not published yet; for now build from source): unzip it into the `Mod` folder of your FreeCAD, so you get `Mod/Joinwright` with `InitGui.py`, `joinwright_freecad.pyd` and `joinwright-mcp.exe` in it. Then start FreeCAD.
 
 **From source:** build it and install it into your FreeCAD folder:
 
