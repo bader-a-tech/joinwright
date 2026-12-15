@@ -153,9 +153,9 @@ No behavior change for existing designs; this is what makes the later tasks safe
 
 **Files:** `template/fronts.rs`, `joinery/src/fittings.rs` (`handle`), tests.
 
-- [ ] **Step 1: Tests** with the reference numbers: the drawer handle holes, the door handle holes, both through the front, drilled from the back face toward −y, 5 across. A drawer front taller than 250 puts the handle 50 below its top edge. A door taller than 1200 centers its handle. `handle_at: bottom` puts door handles with their lower hole 50 above the door's bottom. A pair of doors gets handles beside the middle gap. No `handle` means no handle joints. A front too small for the handle (centers + 2 × `handle_edge_distance` longer than the front) is refused.
-- [ ] **Step 2: Implement** `Joint::Handle` on each front (host and guest the same front) and the placement in joinery.
-- [ ] **Step 3:** Gates, commit "Put handles on fronts".
+- [x] **Step 1: Tests** with the reference numbers: the drawer handle holes, the door handle holes, both through the front, drilled from the back face toward −y, 5 across. A drawer front taller than 250 puts the handle 50 below its top edge. A door taller than 1200 centers its handle. `handle_at: bottom` puts door handles with their lower hole 50 above the door's bottom. A pair of doors gets handles beside the middle gap. No `handle` means no handle joints. A front too small for the handle (centers + 2 × `handle_edge_distance` longer than the front) is refused.
+- [x] **Step 2: Implement** `Joint::Handle` on each front (host and guest the same front) and the placement in joinery.
+- [x] **Step 3:** Gates, commit "Put handles on fronts".
 
 ### Task 7: Proportion warnings
 

@@ -98,7 +98,7 @@ fn fittings<'a>(joint: &'a Joint, holes: &[HoleKind]) -> Vec<(&'a HardwareId, u3
         Joint::Hinge { hinge } => vec![(hinge, count(HoleKind::HingeCup))],
         Joint::Runner { runner } => vec![(runner, once)],
         Joint::FrontScrews { screw } => vec![(screw, count(HoleKind::ScrewPilot))],
-        Joint::Handle { handle } => vec![(handle, once)],
+        Joint::Handle { handle, .. } => vec![(handle, once)],
         Joint::Leg { leg } => vec![(leg, once)],
     }
 }

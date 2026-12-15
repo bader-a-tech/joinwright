@@ -255,6 +255,7 @@ fn a_handle_or_leg_joins_a_part_to_itself_and_nothing_else() {
     };
     let handle = Joint::Handle {
         handle: HardwareId::new("handle-bar-128"),
+        at: Default::default(),
     };
     let leg = Joint::Leg {
         leg: HardwareId::new("leg-adjustable-100"),

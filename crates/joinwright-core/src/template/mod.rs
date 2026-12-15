@@ -223,8 +223,15 @@ pub enum TemplateError {
         width: Length,
         min: Length,
     },
-    #[error("this build can't make {feature} yet; leave them out for now")]
-    NotYetSupported { feature: &'static str },
+    #[error(
+        "front {index} (counting from 0 at the bottom) is {length} mm along its handle, but handle {handle:?} needs {min} mm with its margins; name a shorter handle or make the front bigger"
+    )]
+    FrontTooSmallForHandle {
+        index: usize,
+        handle: String,
+        length: Length,
+        min: Length,
+    },
 }
 
 impl Template {

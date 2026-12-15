@@ -4,10 +4,11 @@
 use crate::{FrameError, Placed, blind, drill, through};
 use joinwright_core::catalog::Rules;
 use joinwright_core::connection::ConnectionId;
+use joinwright_core::connection::HandleAt;
 use joinwright_core::feature::HoleKind;
 use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
-use joinwright_core::hardware::{HingeSpec, LegSpec, RunnerSpec, ScrewSpec};
-use joinwright_core::part::Part;
+use joinwright_core::hardware::{HandleSpec, HingeSpec, LegSpec, RunnerSpec, ScrewSpec};
+use joinwright_core::part::{Part, Role};
 use joinwright_core::template::fronts::{FRONT_SCREW_INSET, MIDDLE_SCREW_FROM};
 use joinwright_core::units::Length;
 
@@ -241,7 +242,7 @@ fn candidates(
     })
 }
 
-fn center_x(part: &Part) -> Length {
+pub(crate) fn center_x(part: &Part) -> Length {
     part.bounds.min.x + part.bounds.extent(Axis::X) / 2
 }
 
@@ -379,4 +380,98 @@ pub fn front_screws(
         placed.push(drill(connection, front.id, back, Direction::NegY, pilot));
     }
     Ok(placed)
+}
+
+/// Why a handle can't go on a front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandleError {
+    /// The part is not a door or a drawer front.
+    NotAFront,
+    /// The door has no hinges, so there is no edge away from them.
+    NoHinges,
+    /// The front is shorter along the handle than the handle and its two margins.
+    TooSmall { length: Length, min: Length },
+}
+
+impl std::fmt::Display for HandleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HandleError::NotAFront => write!(f, "a handle goes only on a door or drawer front"),
+            HandleError::NoHinges => write!(
+                f,
+                "the door has no hinges, so it has no edge away from them for the handle"
+            ),
+            HandleError::TooSmall { length, min } => write!(
+                f,
+                "the front is {length} mm along the handle, which needs {min} mm with its margins"
+            ),
+        }
+    }
+}
+
+/// The bolt holes for the handle of connection `connection` on `front`, drilled right
+/// through from the back face. A drawer handle lies across the middle of its front, or
+/// `handle_edge_distance` below the top edge of a front taller than
+/// `handle_center_up_to`. A door handle stands `handle_edge_distance` in from the edge
+/// away from the hinges, which hang from `hinged_left` or the right; its top hole is
+/// that far below the top (or its lower hole that far above the bottom when `at` says
+/// so), and it is centered on a door taller than `tall_door_from`.
+pub fn handle(
+    connection: ConnectionId,
+    front: &Part,
+    spec: &HandleSpec,
+    at: HandleAt,
+    hinged_left: Option<bool>,
+    rules: &Rules,
+) -> Result<Vec<Placed>, HandleError> {
+    let b = &front.bounds;
+    let edge = rules.handle_edge_distance;
+    let half = spec.centers / 2;
+    let along = |axis: Axis| b.extent(axis);
+    let middle = |axis: Axis| b.min.get(axis) + b.extent(axis) / 2;
+    let check = |length: Length| {
+        let min = spec.centers + edge * 2;
+        if length < min {
+            Err(HandleError::TooSmall { length, min })
+        } else {
+            Ok(())
+        }
+    };
+    let holes: [(Length, Length); 2] = match front.role {
+        Role::DrawerFront => {
+            check(along(Axis::X))?;
+            let z = if along(Axis::Z) <= rules.handle_center_up_to {
+                middle(Axis::Z)
+            } else {
+                b.max.z - edge
+            };
+            let x = middle(Axis::X);
+            [(x - half, z), (x + half, z)]
+        }
+        Role::Door => {
+            check(along(Axis::Z))?;
+            let x = match hinged_left.ok_or(HandleError::NoHinges)? {
+                true => b.max.x - edge,
+                false => b.min.x + edge,
+            };
+            let lower = if along(Axis::Z) > rules.tall_door_from {
+                middle(Axis::Z) - half
+            } else {
+                match at {
+                    HandleAt::Top => b.max.z - edge - spec.centers,
+                    HandleAt::Bottom => b.min.z + edge,
+                }
+            };
+            [(x, lower), (x, lower + spec.centers)]
+        }
+        _ => return Err(HandleError::NotAFront),
+    };
+    let bore = through(HoleKind::HandleBolt, spec.hole_diameter, along(Axis::Y));
+    Ok(holes
+        .into_iter()
+        .map(|(x, z)| {
+            let back = Vec3::new(x, b.max.y, z);
+            drill(connection, front.id, back, Direction::NegY, bore)
+        })
+        .collect())
 }

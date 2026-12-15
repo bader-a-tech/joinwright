@@ -8,6 +8,24 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct ConnectionId(pub u32);
 
+/// Which end of a door its handle goes near.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum HandleAt {
+    /// Near the top, for base units.
+    #[default]
+    Top,
+    /// Near the bottom, for wall units.
+    Bottom,
+}
+
+impl HandleAt {
+    fn is_top(&self) -> bool {
+        *self == HandleAt::Top
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Joint {
@@ -37,9 +55,13 @@ pub enum Joint {
     FrontScrews {
         screw: HardwareId,
     },
-    /// A handle on a front. The front is both host and guest.
+    /// A handle on a front. The front is both host and guest. A drawer handle lies
+    /// across the front; a door handle stands up beside the edge away from the hinges,
+    /// near the end `at` names.
     Handle {
         handle: HardwareId,
+        #[serde(default, skip_serializing_if = "HandleAt::is_top")]
+        at: HandleAt,
     },
     /// A leg under a carcass bottom. The bottom is both host and guest.
     Leg {
@@ -94,6 +116,7 @@ mod tests {
         let single = [
             Joint::Handle {
                 handle: id("handle-bar-128"),
+                at: Default::default(),
             },
             Joint::Leg {
                 leg: id("leg-adjustable-100"),
@@ -158,6 +181,7 @@ mod tests {
             (
                 Joint::Handle {
                     handle: id("handle-bar-128"),
+                    at: Default::default(),
                 },
                 "handle",
                 "handle",

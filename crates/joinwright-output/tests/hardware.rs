@@ -183,6 +183,7 @@ fn each_connection_counts_its_own_fittings() {
         2,
         Joint::Handle {
             handle: id("handle-bar-128"),
+            at: Default::default(),
         },
         &[(HoleKind::HandleBolt, 2)],
     );

@@ -7,7 +7,8 @@ mod panels;
 mod stations;
 
 pub use fittings::{
-    FrontScrewError, HingeError, KeepOut, LegError, front_screws, hinge, legs, runner,
+    FrontScrewError, HandleError, HingeError, KeepOut, LegError, front_screws, handle, hinge, legs,
+    runner,
 };
 pub use frame::{FrameError, JointFrame, edge_to_face, facing};
 pub use panels::{back_groove, shelf_pins};
@@ -140,6 +141,12 @@ pub enum JoineryError {
         label: String,
         problem: LegError,
     },
+    #[error("connection {}: front {label} can't take its handle: {problem}", .connection.0)]
+    BadHandle {
+        connection: ConnectionId,
+        label: String,
+        problem: HandleError,
+    },
     #[error("connection {}: door {door} is {height} mm high, taller than the {max} mm the hinge table goes to; split it into two doors", .connection.0)]
     DoorTooTall {
         connection: ConnectionId,
@@ -153,11 +160,6 @@ pub enum JoineryError {
         door: String,
         panel: String,
         ideal: Length,
-    },
-    #[error("connection {}: this build can't drill {joint} joints yet", .connection.0)]
-    NotYetSupported {
-        connection: ConnectionId,
-        joint: &'static str,
     },
 }
 
@@ -408,11 +410,23 @@ fn place(
                 FrontScrewError::TooShort => screw_too_short(),
             })?
         }
-        Joint::Handle { .. } => {
-            return Err(JoineryError::NotYetSupported {
-                connection: id,
-                joint: connection.joint.name(),
-            });
+        Joint::Handle { handle, at } => {
+            let HardwareKind::Handle(spec) = hardware(catalog, id, handle)? else {
+                return Err(wrong_kind(id, handle, "handle"));
+            };
+            let hinged_left = piece
+                .connections
+                .iter()
+                .find(|c| matches!(c.joint, Joint::Hinge { .. }) && c.guest == host.id)
+                .and_then(|c| piece.part(c.host))
+                .map(|side| fittings::center_x(side) < fittings::center_x(host));
+            fittings::handle(id, host, spec, *at, hinged_left, rules).map_err(|problem| {
+                JoineryError::BadHandle {
+                    connection: id,
+                    label: host.label.clone(),
+                    problem,
+                }
+            })?
         }
     };
     for p in &placed {

@@ -363,16 +363,6 @@ fn a_door_needs_room_for_its_hinges_and_a_thick_enough_board() {
 }
 
 #[test]
-fn handles_wait_for_a_later_build() {
-    let mut params = kitchen(vec![door(Doors::Left, None)]);
-    params.fronts.as_mut().unwrap().handle = Some(HardwareId::new("handle-bar-128"));
-    assert_eq!(
-        build(&params).unwrap_err(),
-        TemplateError::NotYetSupported { feature: "handles" }
-    );
-}
-
-#[test]
 fn fronts_are_read_from_json() {
     let fronts: Fronts = serde_json::from_value(serde_json::json!({
         "sections": [
@@ -394,4 +384,80 @@ fn fronts_are_read_from_json() {
     ] {
         assert!(serde_json::from_value::<Fronts>(extra).is_err());
     }
+}
+fn handle_joints(piece: &Piece) -> Vec<(String, Joint)> {
+    piece
+        .connections
+        .iter()
+        .filter(|c| matches!(c.joint, Joint::Handle { .. }))
+        .map(|c| {
+            assert_eq!(c.host, c.guest);
+            (piece.part(c.host).unwrap().label.clone(), c.joint.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn every_front_gets_the_handle() {
+    let bar = |at| Joint::Handle {
+        handle: HardwareId::new("handle-bar-128"),
+        at,
+    };
+    let mut params = kitchen(vec![
+        door(Doors::Pair, None),
+        Section::Drawer {
+            height: Some(mm(140)),
+            runner: None,
+        },
+    ]);
+    assert!(handle_joints(&build(&params).unwrap()).is_empty());
+
+    params.fronts.as_mut().unwrap().handle = Some(HardwareId::new("handle-bar-128"));
+    assert_eq!(
+        handle_joints(&build(&params).unwrap()),
+        vec![
+            ("G".to_string(), bar(HandleAt::Top)),
+            ("H".to_string(), bar(HandleAt::Top)),
+            ("I".to_string(), bar(HandleAt::Top)),
+        ]
+    );
+    params.fronts.as_mut().unwrap().handle_at = HandleAt::Bottom;
+    assert_eq!(
+        handle_joints(&build(&params).unwrap())[0],
+        ("G".to_string(), bar(HandleAt::Bottom))
+    );
+
+    params.fronts.as_mut().unwrap().handle = Some(HardwareId::new("hinge-110"));
+    assert_eq!(
+        build(&params).unwrap_err(),
+        TemplateError::WrongHardwareKind {
+            id: "hinge-110".to_string(),
+            expected: "handle",
+        }
+    );
+}
+
+#[test]
+fn a_front_must_be_longer_than_its_handle_and_both_margins() {
+    // A 225 wide carcass has a 222 wide drawer front, but a 160 bar needs
+    // 160 + 2 x 50 = 260 along it.
+    let mut params = kitchen(vec![Section::Drawer {
+        height: None,
+        runner: None,
+    }]);
+    params.width = mm(225);
+    params.fronts.as_mut().unwrap().handle = Some(HardwareId::new("handle-bar-160"));
+    let error = build(&params).unwrap_err();
+    assert_eq!(
+        error,
+        TemplateError::FrontTooSmallForHandle {
+            index: 0,
+            handle: "handle-bar-160".to_string(),
+            length: mm(222),
+            min: mm(260),
+        }
+    );
+    assert!(error.to_string().contains("260"), "{error}");
+    params.width = mm(263);
+    assert!(build(&params).is_ok());
 }

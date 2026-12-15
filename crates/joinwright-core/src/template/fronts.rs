@@ -4,6 +4,7 @@ use super::TemplateError;
 use super::builder::Builder;
 use super::carcass::{CarcassParams, hardware_kind, material_thickness};
 use crate::catalog::{Catalog, Rules};
+pub use crate::connection::HandleAt;
 use crate::connection::Joint;
 use crate::geometry::{Axis, Vec3};
 use crate::hardware::{HardwareId, HardwareKind};
@@ -27,8 +28,9 @@ pub struct Fronts {
     /// carcass's `front_edge_band`.
     #[serde(default)]
     pub edge_band: Option<EdgeBandId>,
-    /// Catalog handle, such as "handle-bar-128". Leave it out for push to open fronts.
-    /// This build can't fit handles yet and refuses one.
+    /// Catalog handle for every front, such as "handle-bar-128". Leave it out for
+    /// fronts that push to open. A drawer handle lies across the front; a door handle
+    /// stands up beside the edge away from the hinges.
     #[serde(default)]
     pub handle: Option<HardwareId>,
     /// Where door handles go: near the top of the door (the default, for base units)
@@ -46,16 +48,6 @@ pub struct Fronts {
     /// the others share what is left. If every section has a height, any space left
     /// stays open above the top front.
     pub sections: Vec<Section>,
-}
-
-/// Where door handles go.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum HandleAt {
-    #[default]
-    Top,
-    Bottom,
 }
 
 /// How fronts without a height share the space.
@@ -251,6 +243,7 @@ pub(super) struct FrontsLayout {
     thickness: Length,
     band: Option<EdgeBandId>,
     hinge: HardwareId,
+    handle: Option<(HardwareId, HandleAt)>,
     box_material: MaterialId,
     box_board: Length,
     bottom_material: MaterialId,
@@ -267,9 +260,6 @@ pub(super) fn check(
     let Some(f) = &p.fronts else {
         return Ok(None);
     };
-    if f.handle.is_some() {
-        return Err(TemplateError::NotYetSupported { feature: "handles" });
-    }
     let rules = &catalog.rules;
     let material = f.material.clone().unwrap_or_else(|| p.material.clone());
     let thickness = material_thickness(&material, catalog)?;
@@ -300,6 +290,31 @@ pub(super) fn check(
     let bottom_board = material_thickness(&rules.drawer_bottom_material, catalog)?;
 
     let slots = layout(inside.zone_low, p.height, &f.sections, f.split, rules)?;
+    let handle = match &f.handle {
+        Some(id) => {
+            let HardwareKind::Handle(spec) = hardware_kind(id, catalog, "handle")? else {
+                unreachable!("hardware_kind already checked the kind");
+            };
+            let min = spec.centers + rules.handle_edge_distance * 2;
+            for (index, (section, slot)) in f.sections.iter().zip(&slots).enumerate() {
+                // A drawer handle lies across the front; a door handle stands up.
+                let length = match section {
+                    Section::Drawer { .. } => p.width - rules.front_gap,
+                    Section::Door { .. } => slot.high - slot.low,
+                };
+                if length < min {
+                    return Err(TemplateError::FrontTooSmallForHandle {
+                        index,
+                        handle: id.0.clone(),
+                        length,
+                        min,
+                    });
+                }
+            }
+            Some((id.clone(), f.handle_at))
+        }
+        None => None,
+    };
     let mut fronts = Vec::new();
     for (index, (section, slot)) in f.sections.iter().zip(slots).enumerate() {
         let height = slot.high - slot.low;
@@ -333,6 +348,7 @@ pub(super) fn check(
         thickness,
         band,
         hinge,
+        handle,
         box_material: rules.drawer_box_material.clone(),
         box_board,
         bottom_material: rules.drawer_bottom_material.clone(),
@@ -466,6 +482,21 @@ pub(super) fn add(
         );
         if let Some(band) = &layout.band {
             b.band_all_edges(part, band);
+        }
+        if let Some((handle, at)) = &layout.handle {
+            let at = if role == Role::Door {
+                *at
+            } else {
+                HandleAt::Top
+            };
+            b.connect(
+                part,
+                part,
+                Joint::Handle {
+                    handle: handle.clone(),
+                    at,
+                },
+            );
         }
         part
     };

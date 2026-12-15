@@ -585,3 +585,97 @@ fn the_chest_counts_its_drawer_fittings() {
     assert_eq!(quantity(&piece, "screw-3.5x25"), 12);
     assert_eq!(quantity(&piece, "leg-adjustable-100"), 4);
 }
+
+fn with_handle(
+    mut params: CarcassParams,
+    at: joinwright_core::template::HandleAt,
+) -> CarcassParams {
+    let fronts = params.fronts.as_mut().unwrap();
+    fronts.handle = Some(joinwright_core::hardware::HardwareId::new("handle-bar-128"));
+    fronts.handle_at = at;
+    params
+}
+
+fn bolts(piece: &Piece, label: &str) -> Vec<(Length, Length)> {
+    holes(piece, label, HoleKind::HandleBolt)
+        .into_iter()
+        .map(|h| {
+            assert_eq!(h.direction, Direction::NegY);
+            assert_eq!(h.entry.y, Length::ZERO);
+            assert_eq!(h.diameter, mm(5));
+            assert_eq!(h.depth, mm(18));
+            assert!(h.through);
+            (h.entry.x, h.entry.z)
+        })
+        .collect()
+}
+
+#[test]
+fn handles_go_through_the_reference_fronts() {
+    use joinwright_core::template::HandleAt;
+    let piece = compiled(&with_handle(reference_kitchen(), HandleAt::Top));
+    // The drawer front is 140 tall, so its handle lies across its middle.
+    assert_eq!(
+        bolts(&piece, "H"),
+        vec![(mm(236), tenth(7985)), (mm(364), tenth(7985))]
+    );
+    // The door is hinged left, so its handle stands 50 in from the right edge with
+    // its top hole 50 below the top.
+    assert_eq!(
+        bolts(&piece, "G"),
+        vec![(tenth(5485), tenth(5475)), (tenth(5485), tenth(6755))]
+    );
+    assert_eq!(quantity(&piece, "handle-bar-128"), 2);
+
+    let piece = compiled(&with_handle(reference_kitchen(), HandleAt::Bottom));
+    assert_eq!(
+        bolts(&piece, "G"),
+        vec![(tenth(5485), tenth(2015)), (tenth(5485), tenth(3295))]
+    );
+}
+
+#[test]
+fn handles_move_for_tall_fronts_pairs_and_right_hinges() {
+    use joinwright_core::template::{Doors, HandleAt, Section};
+    // A door hinged right takes its handle by the left edge.
+    let mut params = with_handle(reference_kitchen(), HandleAt::Top);
+    params.fronts.as_mut().unwrap().sections[0] = Section::Door {
+        doors: Doors::Right,
+        height: None,
+    };
+    assert_eq!(bolts(&compiled(&params), "G")[0].0, tenth(515));
+
+    // A pair takes its handles beside the middle gap.
+    params.fronts.as_mut().unwrap().sections[0] = Section::Door {
+        doors: Doors::Pair,
+        height: None,
+    };
+    let piece = compiled(&params);
+    assert_eq!(bolts(&piece, "G")[0].0, tenth(2485));
+    assert_eq!(bolts(&piece, "H")[0].0, tenth(3515));
+    assert_eq!(quantity(&piece, "handle-bar-128"), 3);
+
+    // A drawer front taller than 250 takes its handle 50 below its top edge.
+    let mut params = with_handle(
+        door_on_kitchen(vec![left_door(None), drawer_section(Some(mm(300)))]),
+        HandleAt::Top,
+    );
+    let piece = compiled(&params);
+    let top = piece.part_by_label("H").unwrap().bounds.max.z;
+    assert_eq!(bolts(&piece, "H")[0].1, top - mm(50));
+
+    // A door taller than 1200 takes its handle centered, wherever handle_at says.
+    params.height = mm(2100);
+    params.fronts.as_mut().unwrap().sections = vec![left_door(None)];
+    params.fronts.as_mut().unwrap().handle_at = HandleAt::Bottom;
+    let piece = compiled(&params);
+    let door = piece.part_by_label("G").unwrap().bounds;
+    let middle = door.min.z + door.extent(joinwright_core::geometry::Axis::Z) / 2;
+    assert_eq!(
+        bolts(&piece, "G"),
+        vec![
+            (tenth(5485), middle - mm(64)),
+            (tenth(5485), middle + mm(64))
+        ]
+    );
+}

@@ -227,3 +227,54 @@ fn drawers_pass_every_check() {
         chest(json!({ "width": "1200", "fronts": doors(json!([drawer, drawer])) })),
     );
 }
+
+#[test]
+fn handles_pass_every_check() {
+    let mut engine = Engine::new(Catalog::builtin());
+    let left = json!({ "type": "door", "doors": { "hinged": "left" } });
+    let pair = json!({ "type": "door", "doors": { "hinged": "pair" } });
+    let drawer = json!({ "type": "drawer" });
+    add(
+        &mut engine,
+        "Reference kitchen unit",
+        kitchen(json!({ "fronts": {
+            "handle": "handle-bar-128",
+            "sections": [left, { "type": "drawer", "height": "140" }]
+        } })),
+    );
+    add(
+        &mut engine,
+        "Wall unit",
+        kitchen(json!({
+            "height": "720", "depth": "330", "base": null,
+            "fronts": { "handle": "handle-bar-96", "handle_at": "bottom", "sections": [pair] }
+        })),
+    );
+    add(
+        &mut engine,
+        "Tall unit",
+        kitchen(json!({
+            "height": "2100",
+            "fronts": { "handle": "handle-bar-160", "sections": [left, drawer, drawer] }
+        })),
+    );
+    add(
+        &mut engine,
+        "Wide drawers",
+        kitchen(json!({
+            "width": "900",
+            "fronts": {
+                "handle": "handle-bar-96",
+                "sections": [{ "type": "drawer", "height": "400" }, drawer, drawer]
+            }
+        })),
+    );
+    add(
+        &mut engine,
+        "Chest with handles",
+        chest(json!({ "fronts": {
+            "handle": "handle-bar-160",
+            "sections": [drawer, drawer, drawer, drawer]
+        } })),
+    );
+}

@@ -14,7 +14,7 @@ use joinwright_core::part::{Part, PartId, Role};
 use joinwright_core::piece::{Piece, PieceId};
 use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
 use joinwright_core::units::Length;
-use joinwright_joinery::{JoineryError, compile, group_centers};
+use joinwright_joinery::{HandleError, JoineryError, compile, group_centers};
 use joinwright_output::hardware::hardware_list;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -186,6 +186,7 @@ fn a_group_follows_only_the_joints_that_hold_the_box_together() {
         guest: board_id,
         joint: Joint::Handle {
             handle: HardwareId::new("handle-bar-128"),
+            at: Default::default(),
         },
     });
     piece.connections.push(Connection {
@@ -210,12 +211,12 @@ fn a_group_follows_only_the_joints_that_hold_the_box_together() {
 }
 
 #[test]
-fn handles_are_not_compiled_yet() {
+fn a_handle_goes_only_on_a_front() {
     let (name, params) = &carcasses()[0];
     let joint = Joint::Handle {
         handle: HardwareId::new("handle-bar-128"),
+        at: Default::default(),
     };
-    let tag = "handle";
     let mut piece = built(name, params);
     let id = ConnectionId(piece.connections.len() as u32);
     piece.connections.push(Connection {
@@ -227,12 +228,16 @@ fn handles_are_not_compiled_yet() {
     let error = compile(&piece, &Catalog::builtin()).unwrap_err();
     assert_eq!(
         error,
-        JoineryError::NotYetSupported {
+        JoineryError::BadHandle {
             connection: id,
-            joint: tag
+            label: "A".to_string(),
+            problem: HandleError::NotAFront,
         }
     );
-    assert!(error.to_string().contains(tag), "{error}");
+    assert!(
+        error.to_string().contains("door or drawer front"),
+        "{error}"
+    );
 }
 
 fn center_of(bounds: &Aabb) -> Vec3 {
