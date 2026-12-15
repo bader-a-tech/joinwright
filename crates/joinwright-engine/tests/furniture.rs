@@ -88,3 +88,87 @@ fn bases_pass_every_check() {
         })),
     );
 }
+
+fn doors(sections: Value) -> Value {
+    json!({ "sections": sections })
+}
+
+#[test]
+fn doors_pass_every_check() {
+    let mut engine = Engine::new(Catalog::builtin());
+    let left = json!({ "type": "door", "doors": { "hinged": "left" } });
+    let right = json!({ "type": "door", "doors": { "hinged": "right" } });
+    let pair = json!({ "type": "door", "doors": { "hinged": "pair" } });
+    add(
+        &mut engine,
+        "Kitchen door",
+        kitchen(json!({ "fronts": doors(json!([
+            { "type": "door", "doors": { "hinged": "left" }, "height": "574" }
+        ])) })),
+    );
+    add(
+        &mut engine,
+        "Kitchen door with shelves",
+        kitchen(json!({
+            "fixed_shelves": ["450"],
+            "adjustable_shelves": ["300", "600"],
+            "fronts": doors(json!([right]))
+        })),
+    );
+    add(
+        &mut engine,
+        "Wide kitchen pair",
+        kitchen(json!({ "width": "800", "fronts": doors(json!([pair])) })),
+    );
+    add(
+        &mut engine,
+        "Tall door over a shelf",
+        kitchen(json!({
+            "height": "1070",
+            "fixed_shelves": ["600"],
+            "fronts": doors(json!([left]))
+        })),
+    );
+    add(
+        &mut engine,
+        "Stacked doors",
+        kitchen(json!({
+            "fixed_shelves": ["450"],
+            "fronts": doors(json!([
+                { "type": "door", "doors": { "hinged": "left" }, "height": "300" },
+                pair
+            ]))
+        })),
+    );
+    add(
+        &mut engine,
+        "Chest with a door",
+        chest(json!({
+            "connector": { "type": "confirmat", "screw": "confirmat-7x50" },
+            "top_bottom": "over_sides",
+            "back": { "style": "applied", "material": "hdf-3", "screw": "screw-3.5x16" },
+            "fronts": {
+                "material": "melamine-white-18",
+                "edge_band": "pvc-0.4",
+                "sections": [left]
+            }
+        })),
+    );
+    add(
+        &mut engine,
+        "Wardrobe door",
+        json!({
+            "template": "carcass",
+            "width": "600", "height": "2400", "depth": "600",
+            "material": "melamine-white-18",
+            "top_bottom": "between_sides",
+            "back": { "style": "grooved", "material": "hdf-3" },
+            "connector": { "type": "cam_dowel", "cam": "cam-15", "dowel": "dowel-8x30" },
+            "front_edge_band": "pvc-2",
+            "fixed_shelves": ["1200"],
+            "adjustable_shelves": ["1700", "2000"],
+            "base": { "type": "plinth", "height": "100" },
+            "fronts": doors(json!([left]))
+        }),
+    );
+}

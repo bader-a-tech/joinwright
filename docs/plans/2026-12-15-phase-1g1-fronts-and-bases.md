@@ -112,8 +112,8 @@ No behavior change for existing designs; this is what makes the later tasks safe
 
 **Files:** `template/fronts.rs`, `template/carcass.rs`, `part.rs` (`Door`, `DrawerFront`), `joinery/src/fittings.rs` (`hinge`), tests `crates/joinwright-core/tests/fronts.rs`, `crates/joinwright-joinery/tests/fittings.rs`.
 
-- [ ] **Step 1: Layout tests (pure).** `fronts::layout(zone_low, zone_high, sections, rules) -> Result<Vec<FrontSlot>, TemplateError>`: the reference kitchen gives door 151.5 to 725.5 and drawer 728.5 to 868.5; the reference chest gives the four slots above. Also: sized fronts that don't fit are refused with the space left; a front under `min_front_size` is refused; `split: even` on the chest gives four fronts of 197 (788 / 4).
-- [ ] **Step 2: Parameters.** `fronts: Option<Fronts>` on `CarcassParams`:
+- [x] **Step 1: Layout tests (pure).** `fronts::layout(zone_low, zone_high, sections, rules) -> Result<Vec<FrontSlot>, TemplateError>`: the reference kitchen gives door 151.5 to 725.5 and drawer 728.5 to 868.5; the reference chest gives the four slots above. Also: sized fronts that don't fit are refused with the space left; a front under `min_front_size` is refused; `split: even` on the chest gives four fronts of 197 (788 / 4).
+- [x] **Step 2: Parameters.** `fronts: Option<Fronts>` on `CarcassParams`:
   ```rust
   pub struct Fronts {
       #[serde(default)] pub material: Option<MaterialId>,     // carcass material
@@ -132,9 +132,9 @@ No behavior change for existing designs; this is what makes the later tasks safe
   #[serde(tag = "hinged")] pub enum Doors { Left, Right, Pair }
   ```
   All `deny_unknown_fields`, `JsonSchema` under `schema`, with doc comments written for an AI reader (they become the tool schema).
-- [ ] **Step 3: Door tests.** On the reference kitchen with only a door section (no height, hinged left): one `door` part x 1.5 to 598.5, z 151.5 to 868.5, y −18 to 0, banded on all four edges; two hinges at z 251.5 and 768.5 (868.5 − 100). With `hinged: pair` on an 800 wide carcass: doors x 1.5 to 398.5 and 401.5 to 798.5, each hinged on its own side. Hinge counts: door heights 900 → 2, 900.001 → 3, 1600 → 3, 2000 → 4, 2600 → 5, above 2600 refused. Holes as in the reference numbers. A fixed shelf at a height whose band (expanded by one pitch) covers a hinge's plate holes moves that hinge by 32 mm steps toward the door's middle: test with a fixed shelf at 600 on a door whose ideal middle hinge is at 610. A door whose hinges cannot all find a clear row is refused with `HingeBlocked` naming the door and the panel. A door thinner than the hinge's `min_door_thickness` is refused.
-- [ ] **Step 4: Implement** the layout, door parts, `Joint::Hinge` connections (host the side, guest the door) and `joinery::fittings::hinge`, which computes positions from the door and side bounds, the hinge spec and the rules, and the keep out bands from every other part joined to the same side by a non `Hinge` joint. Fronts are labelled after every carcass part, bottom up.
-- [ ] **Step 5:** Gates, commit "Hang doors on cup hinges".
+- [x] **Step 3: Door tests.** On the reference kitchen with only a door section (no height, hinged left): one `door` part x 1.5 to 598.5, z 151.5 to 868.5, y −18 to 0, banded on all four edges; two hinges at z 251.5 and 768.5 (868.5 − 100). With `hinged: pair` on an 800 wide carcass: doors x 1.5 to 398.5 and 401.5 to 798.5, each hinged on its own side. Hinge counts: door heights 900 → 2, 900.001 → 3, 1600 → 3, 2000 → 4, 2600 → 5, above 2600 refused. Holes as in the reference numbers. A fixed shelf at a height whose band (expanded by one pitch) covers a hinge's plate holes moves that hinge by 32 mm steps toward the door's middle: test with a fixed shelf at 600 on a door whose ideal middle hinge is at 610. A door whose hinges cannot all find a clear row is refused with `HingeBlocked` naming the door and the panel. A door thinner than the hinge's `min_door_thickness` is refused.
+- [x] **Step 4: Implement** the layout, door parts, `Joint::Hinge` connections (host the side, guest the door) and `joinery::fittings::hinge`, which computes positions from the door and side bounds, the hinge spec and the rules, and the keep out bands from every other part joined to the same side by a non `Hinge` joint. Fronts are labelled after every carcass part, bottom up.
+- [x] **Step 5:** Gates, commit "Hang doors on cup hinges".
 
 ### Task 5: Drawers
 

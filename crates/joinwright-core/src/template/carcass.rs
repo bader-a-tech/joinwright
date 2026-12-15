@@ -2,6 +2,7 @@
 
 use super::base::{self, Base, BaseLayout};
 use super::builder::Builder;
+use super::fronts::{self, Fronts};
 use super::{Crowding, TemplateError};
 use crate::catalog::{Catalog, MAX_LENGTH, Rules};
 use crate::connection::Joint;
@@ -130,6 +131,11 @@ pub struct CarcassParams {
     /// floor, and every shelf height is still measured from the floor.
     #[serde(default)]
     pub base: Option<Base>,
+    /// Doors (and later drawers) across the front of the carcass, stacked from the top
+    /// of the base (or the floor) up to the top. Leave it out or set it to null for an
+    /// open carcass.
+    #[serde(default)]
+    pub fronts: Option<Fronts>,
 }
 
 fn default_shelf_pin() -> HardwareId {
@@ -178,6 +184,7 @@ pub(super) fn build(
     check_back_fits(&back, p, t, rules)?;
     check_board_fits(p, t, catalog)?;
     let base = base::layout(p, t, catalog)?;
+    let front_layout = fronts::check(p, base.bottom(), catalog)?;
 
     let (w, h, d) = (p.width, p.height, p.depth);
     let zero = Length::ZERO;
@@ -411,6 +418,10 @@ pub(super) fn build(
                 b.connect(bottom, bottom, Joint::Leg { leg: leg.clone() });
             }
         }
+    }
+
+    if let Some(layout) = &front_layout {
+        fronts::add(&mut b, layout, w, [left, right], rules);
     }
 
     Ok(b.finish())

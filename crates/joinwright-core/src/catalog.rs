@@ -90,6 +90,24 @@ pub struct HingeCount {
     pub count: u32,
 }
 
+impl Rules {
+    /// How many hinges a door `height` tall gets, from the first row of the hinge
+    /// table that reaches it, or `None` for a door taller than the table goes.
+    pub fn hinge_count(&self, height: Length) -> Option<u32> {
+        self.hinge_counts
+            .iter()
+            .find(|row| height <= row.up_to)
+            .map(|row| row.count)
+    }
+
+    /// The tallest door the hinge table covers.
+    pub fn tallest_hinged_door(&self) -> Length {
+        self.hinge_counts
+            .last()
+            .map_or(Length::ZERO, |row| row.up_to)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {

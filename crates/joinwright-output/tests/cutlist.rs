@@ -26,6 +26,7 @@ fn reference_bookcase() -> Template {
         adjustable_shelves: vec![Length::mm(400), Length::mm(1500)],
         shelf_pin: HardwareId::new("shelf-pin-5"),
         base: None,
+        fronts: None,
     })
 }
 

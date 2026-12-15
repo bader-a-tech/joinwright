@@ -41,6 +41,7 @@ fn kitchen() -> CarcassParams {
             height: mm(150),
             setback: None,
         }),
+        fronts: None,
     }
 }
 
@@ -234,5 +235,202 @@ fn legs_go_in_rows_under_a_horizontal_panel() {
             }
         ),
         "{error:?}"
+    );
+}
+
+fn door_on_kitchen(sections: Vec<joinwright_core::template::Section>) -> CarcassParams {
+    use joinwright_core::template::{Fronts, HandleAt, Split};
+    CarcassParams {
+        fronts: Some(Fronts {
+            material: None,
+            edge_band: None,
+            handle: None,
+            handle_at: HandleAt::Top,
+            split: Split::Graduated,
+            hinge: None,
+            sections,
+        }),
+        ..kitchen()
+    }
+}
+
+fn left_door(height: Option<Length>) -> joinwright_core::template::Section {
+    joinwright_core::template::Section::Door {
+        doors: joinwright_core::template::Doors::Left,
+        height,
+    }
+}
+
+fn tenth(value: i64) -> Length {
+    Length::tenth_mm(value)
+}
+
+/// Every hole of `kind` in part `label`, as (entry, direction, diameter, depth).
+fn hole_set(piece: &Piece, label: &str, kind: HoleKind) -> Vec<(Vec3, Direction, Length, Length)> {
+    holes(piece, label, kind)
+        .into_iter()
+        .map(|h| {
+            assert!(!h.through);
+            (h.entry, h.direction, h.diameter, h.depth)
+        })
+        .collect()
+}
+
+fn cup(z: i64) -> (Vec3, Direction, Length, Length) {
+    (
+        Vec3::new(mm(23), mm(0), tenth(z)),
+        Direction::NegY,
+        mm(35),
+        mm(13),
+    )
+}
+
+fn plate(x: i64, direction: Direction, z: i64) -> (Vec3, Direction, Length, Length) {
+    (Vec3::new(mm(x), mm(37), tenth(z)), direction, mm(5), mm(12))
+}
+
+#[test]
+fn the_reference_kitchen_door_hangs_on_two_hinges() {
+    // The reference door, 574 tall, with the drawer's space above it left open.
+    let piece = compiled(&door_on_kitchen(vec![left_door(Some(mm(574)))]));
+    let door = piece.part_by_label("G").unwrap();
+    assert_eq!(
+        (door.bounds.min.z, door.bounds.max.z),
+        (tenth(1515), tenth(7255))
+    );
+    assert_eq!(
+        hole_set(&piece, "G", HoleKind::HingeCup),
+        vec![cup(2515), cup(6255)]
+    );
+    assert_eq!(
+        hole_set(&piece, "A", HoleKind::HingePlate),
+        vec![
+            plate(18, Direction::NegX, 2355),
+            plate(18, Direction::NegX, 2675),
+            plate(18, Direction::NegX, 6095),
+            plate(18, Direction::NegX, 6415)
+        ]
+    );
+    assert!(holes(&piece, "B", HoleKind::HingePlate).is_empty());
+    let hinge = piece
+        .connections
+        .iter()
+        .find(|c| matches!(c.joint, Joint::Hinge { .. }))
+        .unwrap()
+        .id;
+    for label in ["A", "G"] {
+        for hole in piece.part_by_label(label).unwrap().features.iter() {
+            let Feature::Hole(hole) = hole else { continue };
+            if matches!(hole.kind, HoleKind::HingeCup | HoleKind::HingePlate) {
+                assert_eq!(hole.connection, hinge);
+            }
+        }
+    }
+    assert_eq!(quantity(&piece, "hinge-110"), 2);
+}
+
+#[test]
+fn a_full_height_door_hangs_on_the_right_side_too() {
+    let mut params = door_on_kitchen(vec![joinwright_core::template::Section::Door {
+        doors: joinwright_core::template::Doors::Right,
+        height: None,
+    }]);
+    params.width = mm(500);
+    let piece = compiled(&params);
+    // The cup sits 4 + 35 / 2 in from the door's right edge at 498.5.
+    let cups: Vec<Vec3> = holes(&piece, "G", HoleKind::HingeCup)
+        .iter()
+        .map(|h| h.entry)
+        .collect();
+    assert_eq!(
+        cups,
+        vec![
+            Vec3::new(mm(477), mm(0), tenth(2515)),
+            Vec3::new(mm(477), mm(0), tenth(7685))
+        ]
+    );
+    assert_eq!(
+        hole_set(&piece, "B", HoleKind::HingePlate),
+        vec![
+            plate(482, Direction::PosX, 2355),
+            plate(482, Direction::PosX, 2675),
+            plate(482, Direction::PosX, 7525),
+            plate(482, Direction::PosX, 7845)
+        ]
+    );
+}
+
+#[test]
+fn a_hinge_steps_toward_the_middle_of_the_door_to_clear_a_shelf() {
+    // The shelf at 600 to 618 keeps hinges out of 568 to 650. The top hinge's plate
+    // holes at 609.5 and 641.5 land in it, so the hinge steps down by 32 until both
+    // holes are clear: 593.5 and 561.5 still have a hole at 577.5, 529.5 is clear.
+    let mut params = door_on_kitchen(vec![left_door(Some(mm(574)))]);
+    params.fixed_shelves = vec![mm(600)];
+    let piece = compiled(&params);
+    let door = piece
+        .parts
+        .iter()
+        .find(|p| p.role == joinwright_core::part::Role::Door)
+        .unwrap()
+        .label
+        .clone();
+    assert_eq!(
+        hole_set(&piece, &door, HoleKind::HingeCup),
+        vec![cup(2515), cup(5295)]
+    );
+    assert_eq!(
+        hole_set(&piece, "A", HoleKind::HingePlate),
+        vec![
+            plate(18, Direction::NegX, 2355),
+            plate(18, Direction::NegX, 2675),
+            plate(18, Direction::NegX, 5135),
+            plate(18, Direction::NegX, 5455)
+        ]
+    );
+}
+
+#[test]
+fn a_middle_hinge_on_a_shelf_tries_below_then_above() {
+    // A door 151.5 to 1068.5 is 917 tall, so it gets three hinges, the middle one at
+    // 610. The shelf at 600 keeps out 568 to 650: at 578 the hole at 594 is in it, at
+    // 642 the hole at 626 is, and at 546 both holes, 530 and 562, are clear.
+    let mut params = door_on_kitchen(vec![left_door(None)]);
+    params.height = mm(1070);
+    params.fixed_shelves = vec![mm(600)];
+    let piece = compiled(&params);
+    let door = piece
+        .parts
+        .iter()
+        .find(|p| p.role == joinwright_core::part::Role::Door)
+        .unwrap()
+        .label
+        .clone();
+    assert_eq!(
+        hole_set(&piece, &door, HoleKind::HingeCup),
+        vec![cup(2515), cup(5460), cup(9685)]
+    );
+    assert_eq!(quantity(&piece, "hinge-110"), 3);
+}
+
+#[test]
+fn a_hinge_with_no_clear_row_is_refused() {
+    use joinwright_joinery::JoineryError;
+    // Shelves at 400, 500 and 600 keep the top hinge out of every row from its ideal
+    // 625.5 down to the middle of the door at 438.5.
+    let mut params = door_on_kitchen(vec![left_door(Some(mm(574)))]);
+    params.fixed_shelves = vec![mm(400), mm(500), mm(600)];
+    let catalog = Catalog::builtin();
+    let piece = Template::Carcass(params)
+        .build(PieceId(0), "Unit", &catalog)
+        .unwrap();
+    let error = compile(&piece, &catalog).unwrap_err();
+    let JoineryError::HingeBlocked { door, panel, .. } = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!((door.as_str(), panel.as_str()), ("J", "H"));
+    assert!(
+        error.to_string().contains("J") && error.to_string().contains("H"),
+        "{error}"
     );
 }

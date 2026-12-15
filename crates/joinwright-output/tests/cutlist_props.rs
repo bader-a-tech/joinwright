@@ -69,6 +69,7 @@ proptest! {
             adjustable_shelves: vec![],
             shelf_pin: HardwareId::new("shelf-pin-5"),
             base: None,
+            fronts: None,
         };
         let catalog = Catalog::builtin();
         let piece = match Template::Carcass(params).build(PieceId(0), "Prop", &catalog) {

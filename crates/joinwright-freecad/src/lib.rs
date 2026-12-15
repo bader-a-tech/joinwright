@@ -283,6 +283,7 @@ fn sample_pieces() -> Result<Vec<Piece>, String> {
         adjustable_shelves: vec![Length::mm(400), Length::mm(1500)],
         shelf_pin: HardwareId::new("shelf-pin-5"),
         base: None,
+        fronts: None,
     };
     let mut engine = Engine::new(Catalog::builtin());
     engine

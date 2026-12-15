@@ -29,6 +29,7 @@ fn project_with_one_bookcase() -> Project {
             adjustable_shelves: vec![],
             shelf_pin: HardwareId::new("shelf-pin-5"),
             base: None,
+            fronts: None,
         }),
     });
     project

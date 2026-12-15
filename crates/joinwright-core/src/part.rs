@@ -23,6 +23,10 @@ pub enum Role {
     /// The board under the front of a carcass, between the sides, that hides the space
     /// under the bottom.
     Plinth,
+    /// A door hung on cup hinges in front of the carcass.
+    Door,
+    /// The front of a drawer.
+    DrawerFront,
 }
 
 impl Role {
@@ -36,6 +40,8 @@ impl Role {
             Role::FixedShelf => "fixed_shelf",
             Role::AdjustableShelf => "adjustable_shelf",
             Role::Plinth => "plinth",
+            Role::Door => "door",
+            Role::DrawerFront => "drawer_front",
         }
     }
 }

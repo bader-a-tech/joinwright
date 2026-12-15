@@ -5,8 +5,8 @@ use crate::{Placed, blind, drill};
 use joinwright_core::catalog::Rules;
 use joinwright_core::connection::ConnectionId;
 use joinwright_core::feature::HoleKind;
-use joinwright_core::geometry::{Axis, Direction, Vec3};
-use joinwright_core::hardware::LegSpec;
+use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
+use joinwright_core::hardware::{HingeSpec, LegSpec};
 use joinwright_core::part::Part;
 use joinwright_core::units::Length;
 
@@ -71,6 +71,192 @@ impl std::fmt::Display for LegError {
             LegError::Count(count) => write!(
                 f,
                 "it has {count} legs, but legs stand in a front and a back row of at least two each; give it 4, 6 or another even number"
+            ),
+        }
+    }
+}
+
+/// Why a door can't hang on its hinges.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HingeError {
+    /// The door doesn't stand just in front of the side.
+    NotInFront,
+    /// The door is taller than the hinge table goes.
+    TooTall { height: Length, max: Length },
+    /// A hinge ideally at `ideal` finds no clear row, because of `panel`.
+    Blocked { ideal: Length, panel: String },
+}
+
+/// A part joined to the side, whose holes the hinge plates must keep clear of.
+pub struct KeepOut<'a> {
+    pub label: &'a str,
+    pub bounds: Aabb,
+}
+
+/// The cups in `door` and the plate holes in `side` for connection `connection`.
+///
+/// The door gets as many hinges as the hinge table gives its height, the end ones
+/// `hinge_end_distance` from its ends and the others evenly between. Each cup sits in
+/// the door's back face, its near edge `cup_edge_distance` in from the hinged edge.
+/// Each mounting plate is screwed to the side's inside face `plate_setback` back from
+/// its front edge, with its two holes `plate_hole_spacing` apart, centered on the cup.
+///
+/// The plate holes keep clear of every part in `keep_out` from one pitch below it to
+/// one pitch above it, where the part's own holes are. A hinge in the way steps a
+/// pitch at a time toward the middle of the door, but no further than the middle; a
+/// hinge right at the middle tries a pitch below, then a pitch above, then two below,
+/// and so on, staying within the end hinges' rows. Hinges also stay two pitches apart.
+pub fn hinge(
+    connection: ConnectionId,
+    side: &Part,
+    door: &Part,
+    spec: &HingeSpec,
+    rules: &Rules,
+    keep_out: &[KeepOut<'_>],
+) -> Result<Vec<Placed>, HingeError> {
+    if door.bounds.max.y != side.bounds.min.y {
+        return Err(HingeError::NotInFront);
+    }
+    let (low, high) = (door.bounds.min.z, door.bounds.max.z);
+    let height = high - low;
+    let count = rules.hinge_count(height).ok_or(HingeError::TooTall {
+        height,
+        max: rules.tallest_hinged_door(),
+    })?;
+    let pitch = rules.system32_pitch;
+    let end = rules.hinge_end_distance;
+    let middle = low + height / 2;
+    let (first, last) = (low + end, high - end);
+    let gaps = i64::from(count.max(2) - 1);
+
+    let plate_y = side.bounds.min.y + spec.plate_setback;
+    let radius = spec.plate_hole_diameter / 2;
+    let half_spacing = spec.plate_hole_spacing / 2;
+    // The first part in the way of a hinge at `z`, if any.
+    let blocker = |z: Length| {
+        keep_out.iter().find(|part| {
+            let b = &part.bounds;
+            let across = plate_y - radius < b.max.y && b.min.y < plate_y + radius;
+            let (from, to) = (b.min.z - pitch, b.max.z + pitch);
+            across
+                && [z - half_spacing, z + half_spacing]
+                    .iter()
+                    .any(|&hole| hole - radius < to && from < hole + radius)
+        })
+    };
+
+    let mut rows: Vec<(Length, Length, Option<&str>)> = Vec::new();
+    for i in 0..i64::from(count) {
+        let ideal = first + Length::from_um((last - first).um() * i / gaps);
+        let Some(in_way) = blocker(ideal) else {
+            rows.push((ideal, ideal, None));
+            continue;
+        };
+        let blocked = || HingeError::Blocked {
+            ideal,
+            panel: in_way.label.to_string(),
+        };
+        let row = candidates(ideal, middle, first, last, pitch)
+            .find(|&z| blocker(z).is_none())
+            .ok_or_else(blocked)?;
+        rows.push((row, ideal, Some(in_way.label)));
+    }
+    for pair in rows.windows(2) {
+        let [(a, ideal_a, by_a), (b, ideal_b, by_b)] = [pair[0], pair[1]];
+        if b - a < pitch * 2 {
+            let (ideal, panel) = if by_b.is_some() {
+                (ideal_b, by_b)
+            } else {
+                (ideal_a, by_a)
+            };
+            return Err(HingeError::Blocked {
+                ideal,
+                panel: panel.unwrap_or(door.label.as_str()).to_string(),
+            });
+        }
+    }
+
+    let hinged_left = center_x(side) < center_x(door);
+    let reach = spec.cup_edge_distance + spec.cup_diameter / 2;
+    let (cup_x, face_x, into_side) = if hinged_left {
+        (
+            door.bounds.min.x + reach,
+            side.bounds.max.x,
+            Direction::NegX,
+        )
+    } else {
+        (
+            door.bounds.max.x - reach,
+            side.bounds.min.x,
+            Direction::PosX,
+        )
+    };
+    let cup = blind(HoleKind::HingeCup, spec.cup_diameter, spec.cup_depth);
+    let plate = blind(
+        HoleKind::HingePlate,
+        spec.plate_hole_diameter,
+        spec.plate_hole_depth,
+    );
+    let mut placed = Vec::new();
+    for (z, _, _) in rows {
+        let back = Vec3::new(cup_x, door.bounds.max.y, z);
+        placed.push(drill(connection, door.id, back, Direction::NegY, cup));
+        for hole in [z - half_spacing, z + half_spacing] {
+            let entry = Vec3::new(face_x, plate_y, hole);
+            placed.push(drill(connection, side.id, entry, into_side, plate));
+        }
+    }
+    Ok(placed)
+}
+
+/// The rows a hinge ideally at `ideal` may move to, nearest first: toward `middle`
+/// and no further, or for a hinge right at the middle, alternately below and above,
+/// between `first` and `last`.
+fn candidates(
+    ideal: Length,
+    middle: Length,
+    first: Length,
+    last: Length,
+    pitch: Length,
+) -> impl Iterator<Item = Length> {
+    (1..).map_while(move |k: i64| {
+        let z = if ideal < middle {
+            ideal + pitch * k
+        } else if ideal > middle {
+            ideal - pitch * k
+        } else if k % 2 == 1 {
+            ideal - pitch * ((k + 1) / 2)
+        } else {
+            ideal + pitch * (k / 2)
+        };
+        let within = if ideal < middle {
+            z <= middle
+        } else if ideal > middle {
+            z >= middle
+        } else {
+            first <= z && z <= last
+        };
+        within.then_some(z)
+    })
+}
+
+fn center_x(part: &Part) -> Length {
+    part.bounds.min.x + part.bounds.extent(Axis::X) / 2
+}
+
+impl std::fmt::Display for HingeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HingeError::NotInFront => f.write_str(
+                "the door must stand just in front of the side it hangs on, its back face on the side's front edge",
+            ),
+            HingeError::TooTall { height, max } => write!(
+                f,
+                "the door is {height} mm high, taller than the {max} mm the hinge table goes to; split it into two doors"
+            ),
+            HingeError::Blocked { ideal, panel } => write!(
+                f,
+                "the hinge at {ideal} mm finds no clear row: part {panel} is in the way of every row from there to the middle of the door; move that part or change the door's height"
             ),
         }
     }

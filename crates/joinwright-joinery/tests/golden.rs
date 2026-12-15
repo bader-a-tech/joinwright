@@ -73,6 +73,7 @@ fn carcasses() -> Vec<(String, CarcassParams)> {
                         adjustable_shelves: vec![Length::mm(250), Length::mm(760)],
                         shelf_pin: HardwareId::new("shelf-pin-5"),
                         base: None,
+                        fronts: None,
                     },
                 ));
             }
@@ -212,12 +213,6 @@ fn a_group_follows_only_the_joints_that_hold_the_box_together() {
 fn the_new_joints_are_not_compiled_yet() {
     let (name, params) = &carcasses()[0];
     for (joint, tag) in [
-        (
-            Joint::Hinge {
-                hinge: HardwareId::new("hinge-110"),
-            },
-            "hinge",
-        ),
         (
             Joint::Runner {
                 runner: HardwareId::new("runner-ball-500"),

@@ -3,9 +3,11 @@
 mod base;
 mod builder;
 mod carcass;
+pub mod fronts;
 
 pub use base::Base;
 pub use carcass::{BackStyle, CarcassParams, Connector, MAX_SHELVES, TopBottomStyle};
+pub use fronts::{Doors, Fronts, HandleAt, Section, Split};
 
 use crate::catalog::Catalog;
 use crate::piece::{Piece, PieceId};
@@ -146,6 +148,46 @@ pub enum TemplateError {
         max: Length,
         inside: Length,
     },
+    #[error("fronts need at least one section; add a door or leave fronts out")]
+    NoFrontSections,
+    #[error(
+        "the fronts with a height add up to {sized} mm, but only {space} mm is left for fronts after the gaps; make them lower or the carcass taller"
+    )]
+    FrontsDoNotFit { sized: Length, space: Length },
+    #[error(
+        "front {index} (counting from 0 at the bottom) is {height} mm high, below the smallest front of {min} mm; make it taller or use fewer fronts"
+    )]
+    FrontTooSmall {
+        index: usize,
+        height: Length,
+        min: Length,
+    },
+    #[error(
+        "door {index} (counting from 0 at the bottom) is {height} mm high, taller than the {max} mm the hinge table goes to; split it into two doors"
+    )]
+    DoorTooTall {
+        index: usize,
+        height: Length,
+        max: Length,
+    },
+    #[error(
+        "door {index} (counting from 0 at the bottom) is {height} mm high, too low to keep its hinges apart; make it at least {min} mm"
+    )]
+    DoorTooShortForHinges {
+        index: usize,
+        height: Length,
+        min: Length,
+    },
+    #[error(
+        "fronts {thickness} mm thick are too thin for the cups of hinge {hinge:?}, which need at least {min} mm; use a thicker front material"
+    )]
+    DoorTooThin {
+        hinge: String,
+        thickness: Length,
+        min: Length,
+    },
+    #[error("this build can't make {feature} yet; leave them out for now")]
+    NotYetSupported { feature: &'static str },
 }
 
 impl Template {

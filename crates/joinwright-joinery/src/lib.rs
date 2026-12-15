@@ -6,7 +6,7 @@ mod frame;
 mod panels;
 mod stations;
 
-pub use fittings::{LegError, legs};
+pub use fittings::{HingeError, KeepOut, LegError, hinge, legs};
 pub use frame::{FrameError, JointFrame, edge_to_face, facing};
 pub use panels::{back_groove, shelf_pins};
 pub use stations::{TooShort, dowels, stations};
@@ -137,6 +137,20 @@ pub enum JoineryError {
         connection: ConnectionId,
         label: String,
         problem: LegError,
+    },
+    #[error("connection {}: door {door} is {height} mm high, taller than the {max} mm the hinge table goes to; split it into two doors", .connection.0)]
+    DoorTooTall {
+        connection: ConnectionId,
+        door: String,
+        height: Length,
+        max: Length,
+    },
+    #[error("connection {}: the hinge of door {door} ideally at {ideal} mm finds no clear row, because part {panel} is in the way; move {panel} or change the door's height", .connection.0)]
+    HingeBlocked {
+        connection: ConnectionId,
+        door: String,
+        panel: String,
+        ideal: Length,
     },
     #[error("connection {}: this build can't drill {joint} joints yet", .connection.0)]
     NotYetSupported {
@@ -319,6 +333,42 @@ fn place(
             })?;
             vec![groove]
         }
+        Joint::Hinge { hinge } => {
+            let HardwareKind::Hinge(spec) = hardware(catalog, id, hinge)? else {
+                return Err(wrong_kind(id, hinge, "hinge"));
+            };
+            let keep_out: Vec<KeepOut<'_>> = piece
+                .connections
+                .iter()
+                .filter(|c| !matches!(c.joint, Joint::Hinge { .. }))
+                .filter_map(|c| {
+                    let other = match (c.host == host.id, c.guest == host.id) {
+                        (true, false) => c.guest,
+                        (false, true) => c.host,
+                        _ => return None,
+                    };
+                    piece.part(other).map(|part| KeepOut {
+                        label: &part.label,
+                        bounds: part.bounds,
+                    })
+                })
+                .collect();
+            fittings::hinge(id, host, guest, spec, rules, &keep_out).map_err(|e| match e {
+                HingeError::NotInFront => bad_frame(FrameError::NotTouching),
+                HingeError::TooTall { height, max } => JoineryError::DoorTooTall {
+                    connection: id,
+                    door: guest.label.clone(),
+                    height,
+                    max,
+                },
+                HingeError::Blocked { ideal, panel } => JoineryError::HingeBlocked {
+                    connection: id,
+                    door: guest.label.clone(),
+                    panel,
+                    ideal,
+                },
+            })?
+        }
         Joint::Leg { leg } => {
             let HardwareKind::Leg(spec) = hardware(catalog, id, leg)? else {
                 return Err(wrong_kind(id, leg, "leg"));
@@ -341,10 +391,7 @@ fn place(
                 }
             })?
         }
-        Joint::Hinge { .. }
-        | Joint::Runner { .. }
-        | Joint::FrontScrews { .. }
-        | Joint::Handle { .. } => {
+        Joint::Runner { .. } | Joint::FrontScrews { .. } | Joint::Handle { .. } => {
             return Err(JoineryError::NotYetSupported {
                 connection: id,
                 joint: connection.joint.name(),

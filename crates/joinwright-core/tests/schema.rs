@@ -219,3 +219,21 @@ fn the_base_schema_matches_what_serde_accepts() {
         .unwrap_or_default();
     assert!(description.contains("plinth"), "{description}");
 }
+
+#[test]
+fn the_front_schemas_match_what_serde_accepts() {
+    use joinwright_core::template::{Doors, Fronts, Section};
+    let section = serde_json::to_value(schemars::schema_for!(Section)).unwrap();
+    assert_tagged_variants_are_closed(&section, "type", &["door", "drawer"]);
+    let doors = serde_json::to_value(schemars::schema_for!(Doors)).unwrap();
+    assert_tagged_variants_are_closed(&doors, "hinged", &["left", "right", "pair"]);
+    let fronts = serde_json::to_value(schemars::schema_for!(Fronts)).unwrap();
+    assert_eq!(fronts["additionalProperties"], false);
+    assert_eq!(strings(&fronts["required"]), ["sections"]);
+    let carcass = serde_json::to_value(schemars::schema_for!(CarcassParams)).unwrap();
+    assert!(!strings(&carcass["required"]).contains(&"fronts"));
+    let description = carcass["properties"]["fronts"]["description"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(description.contains("Doors"), "{description}");
+}

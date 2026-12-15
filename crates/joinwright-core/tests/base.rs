@@ -41,6 +41,7 @@ fn kitchen() -> CarcassParams {
             height: mm(150),
             setback: None,
         }),
+        fronts: None,
     }
 }
 

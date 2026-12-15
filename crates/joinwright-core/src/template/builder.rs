@@ -68,10 +68,6 @@ impl Builder {
 
     /// Bands every edge of `part` with `band`, replacing any banding it had. Fronts
     /// are banded this way, on all four edges.
-    #[allow(
-        dead_code,
-        reason = "the fronts in plan 1G1 task 4 are the first to call it"
-    )]
     pub(super) fn band_all_edges(&mut self, part: PartId, band: &EdgeBandId) {
         let part = &mut self.parts[part.0 as usize];
         part.edge_banding = Direction::ALL
