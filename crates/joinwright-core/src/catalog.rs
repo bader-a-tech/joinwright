@@ -205,6 +205,7 @@ impl Catalog {
             ));
         }
         self.validate_front_rules()?;
+        self.validate_compatible_versions()?;
 
         for m in &self.materials {
             let id = require_id(&m.id.0)?;
@@ -332,6 +333,16 @@ impl Catalog {
                     require_non_negative(id, "side_clearance", s.side_clearance)?;
                     require_holes(id, "carcass_holes", &s.carcass_holes, s.length)?;
                     require_holes(id, "box_holes", &s.box_holes, s.length)?;
+                    let top = s.hole_height + s.carcass_hole_diameter / 2;
+                    if top > s.min_box_height {
+                        return Err(invalid(
+                            id,
+                            format!(
+                                "carcass holes {} mm up and {} mm across reach {top} mm, above the lowest box of {} mm; raise min_box_height to {top} or lower hole_height",
+                                s.hole_height, s.carcass_hole_diameter, s.min_box_height
+                            ),
+                        ));
+                    }
                 }
                 HardwareKind::Handle(s) => {
                     for (name, value) in [
@@ -341,6 +352,15 @@ impl Catalog {
                         ("projection", s.projection),
                     ] {
                         require_positive(id, name, value)?;
+                    }
+                    if s.length < s.centers {
+                        return Err(invalid(
+                            id,
+                            format!(
+                                "the handle is {} mm long, shorter than the {} mm between its holes; make length at least {}",
+                                s.length, s.centers, s.centers
+                            ),
+                        ));
                     }
                 }
                 HardwareKind::Leg(s) => {
@@ -417,21 +437,44 @@ impl Catalog {
                 ),
             ));
         }
-
-        if r.drawer_grading_percent < 100 {
+        if let Some(row) = r
+            .hinge_counts
+            .iter()
+            .find(|row| row.count > MAX_HINGES_PER_DOOR)
+        {
             return Err(invalid(
                 "rules",
                 format!(
-                    "drawer_grading_percent is {}, which makes lower drawers smaller; use 100 or more",
-                    r.drawer_grading_percent
+                    "hinge_counts gives {} hinges for doors up to {} mm; a door takes at most {MAX_HINGES_PER_DOOR}",
+                    row.count, row.up_to
                 ),
             ));
         }
-        if r.max_sag_ratio == 0 {
+        if let Some(pair) = r
+            .hinge_counts
+            .windows(2)
+            .find(|pair| pair[1].count < pair[0].count)
+        {
             return Err(invalid(
                 "rules",
-                "max_sag_ratio must be greater than 0, such as 200".to_string(),
+                format!(
+                    "hinge_counts gives {} hinges for doors up to {} mm but only {} for taller doors up to {} mm; a taller door never takes fewer hinges",
+                    pair[0].count, pair[0].up_to, pair[1].count, pair[1].up_to
+                ),
             ));
+        }
+
+        for (name, value, min, max) in [
+            ("drawer_grading_percent", r.drawer_grading_percent, 100, 300),
+            ("shelf_load_n_per_m2", r.shelf_load_n_per_m2, 1, 100_000),
+            ("max_sag_ratio", r.max_sag_ratio, 1, 10_000),
+        ] {
+            if !(min..=max).contains(&value) {
+                return Err(invalid(
+                    "rules",
+                    format!("{name} is {value}; give a whole number from {min} to {max}"),
+                ));
+            }
         }
 
         for (name, id) in [
@@ -475,11 +518,69 @@ impl Catalog {
                 Some(_) => {}
             }
         }
+
+        // Both names were checked above, so the lookups succeed.
+        let board = self
+            .material(&r.drawer_box_material)
+            .map_or(Length::ZERO, |m| m.thickness);
+        if let Some(HardwareKind::Confirmat(screw)) =
+            self.hardware(&r.drawer_box_screw).map(|h| &h.kind)
+            && !(screw.min_board_thickness..=screw.max_board_thickness).contains(&board)
+        {
+            return Err(invalid(
+                "rules",
+                format!(
+                    "drawer_box_screw {:?} takes boards {} to {} mm thick, but drawer_box_material {:?} is {board} mm; name a screw or a board that match",
+                    r.drawer_box_screw.0,
+                    screw.min_board_thickness,
+                    screw.max_board_thickness,
+                    r.drawer_box_material.0
+                ),
+            ));
+        }
+        let bottom = self
+            .material(&r.drawer_bottom_material)
+            .map_or(Length::ZERO, |m| m.thickness);
+        let thickest = board - r.min_material_behind_hole;
+        if bottom > thickest {
+            return Err(invalid(
+                "rules",
+                format!(
+                    "drawer_bottom_material {:?} is {bottom} mm thick, but its groove must leave min_material_behind_hole {} of the {board} mm drawer box board; use a bottom at most {thickest} mm thick",
+                    r.drawer_bottom_material.0, r.min_material_behind_hole
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks that every compatible version names another, real version.
+    fn validate_compatible_versions(&self) -> Result<(), CatalogError> {
+        for version in &self.compatible_versions {
+            if version.trim().is_empty() {
+                return Err(invalid(
+                    "compatible_versions",
+                    "an entry is empty; list earlier catalog versions such as \"2026.11.0\""
+                        .to_string(),
+                ));
+            }
+            if *version == self.version {
+                return Err(invalid(
+                    "compatible_versions",
+                    format!(
+                        "{version:?} is this catalog's own version; list only earlier versions"
+                    ),
+                ));
+            }
+        }
         Ok(())
     }
 }
 
-/// Checks a runner's hole positions: at least one, rising, none past the runner's end.
+/// The most hinges the hinge table may give one door.
+const MAX_HINGES_PER_DOOR: u32 = 16;
+
+/// Checks a runner's hole positions: at least one, rising, all before the runner's end.
 fn require_holes(
     id: &str,
     name: &str,
@@ -493,11 +594,11 @@ fn require_holes(
         ));
     }
     for &hole in holes {
-        if hole < Length::ZERO || hole > length {
+        if hole < Length::ZERO || hole >= length {
             return Err(invalid(
                 id,
                 format!(
-                    "{name} has a hole at {hole} mm, outside the runner, which is {length} mm long; holes lie between 0 and {length}"
+                    "{name} has a hole at {hole} mm, outside the runner, which is {length} mm long; holes lie from 0 up to, but not at, {length}"
                 ),
             ));
         }

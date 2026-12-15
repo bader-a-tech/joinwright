@@ -361,3 +361,142 @@ fn a_handle_needs_centers() {
     assert_eq!(id, "handle-bar-96");
     assert!(problem.contains("centers"), "{problem}");
 }
+
+#[test]
+fn hinge_counts_never_fall_and_stay_sensible() {
+    let (id, problem) = refused(reload(|c| c.rules.hinge_counts[2].count = 2));
+    assert_eq!(id, "rules");
+    assert!(
+        problem.contains("hinge_counts") && problem.contains('2') && problem.contains('3'),
+        "{problem}"
+    );
+    assert!(reload(|c| c.rules.hinge_counts[2].count = 3).is_ok());
+
+    let (id, problem) = refused(reload(|c| c.rules.hinge_counts[3].count = 17));
+    assert_eq!(id, "rules");
+    assert!(
+        problem.contains("17") && problem.contains("16"),
+        "{problem}"
+    );
+    assert!(reload(|c| c.rules.hinge_counts[3].count = 16).is_ok());
+}
+
+#[test]
+fn whole_number_rules_have_upper_limits() {
+    for (change, name, max) in [
+        (
+            (|c: &mut Catalog| c.rules.drawer_grading_percent = 301) as fn(&mut Catalog),
+            "drawer_grading_percent",
+            "300",
+        ),
+        (
+            |c: &mut Catalog| c.rules.shelf_load_n_per_m2 = 100_001,
+            "shelf_load_n_per_m2",
+            "100000",
+        ),
+        (
+            |c: &mut Catalog| c.rules.shelf_load_n_per_m2 = 0,
+            "shelf_load_n_per_m2",
+            "100000",
+        ),
+        (
+            |c: &mut Catalog| c.rules.max_sag_ratio = 10_001,
+            "max_sag_ratio",
+            "10000",
+        ),
+    ] {
+        let (id, problem) = refused(reload(change));
+        assert_eq!(id, "rules");
+        assert!(problem.contains(name) && problem.contains(max), "{problem}");
+    }
+    assert!(
+        reload(|c| {
+            c.rules.drawer_grading_percent = 300;
+            c.rules.shelf_load_n_per_m2 = 100_000;
+            c.rules.max_sag_ratio = 10_000;
+        })
+        .is_ok()
+    );
+}
+
+#[test]
+fn the_drawer_box_screw_takes_the_box_board_and_the_bottom_fits_its_groove() {
+    let (id, problem) = refused(reload(|c| {
+        spec(c, "confirmat-7x50", |k| match k {
+            HardwareKind::Confirmat(s) => Some(s),
+            _ => None,
+        })
+        .min_board_thickness = mm(17);
+    }));
+    assert_eq!(id, "rules");
+    assert!(
+        problem.contains("drawer_box_screw") && problem.contains("16") && problem.contains("17"),
+        "{problem}"
+    );
+
+    // A 16 mm box board keeps 4 mm beside the groove, so the bottom can be 12 thick.
+    let (id, problem) = refused(reload(|c| {
+        c.rules.drawer_bottom_material = MaterialId::new("melamine-white-16");
+    }));
+    assert_eq!(id, "rules");
+    assert!(
+        problem.contains("drawer_bottom_material")
+            && problem.contains("16")
+            && problem.contains("12"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn compatible_versions_name_other_versions() {
+    let (id, problem) = refused(reload(|c| c.compatible_versions.push(String::new())));
+    assert_eq!(id, "compatible_versions");
+    assert!(problem.contains("empty"), "{problem}");
+
+    let (id, problem) = refused(reload(|c| {
+        let own = c.version.clone();
+        c.compatible_versions.push(own);
+    }));
+    assert_eq!(id, "compatible_versions");
+    assert!(problem.contains("2026.12.0"), "{problem}");
+}
+
+#[test]
+fn runner_and_handle_sizes_must_agree() {
+    let (id, problem) = refused(reload(|c| {
+        spec(c, "runner-ball-300", |k| match k {
+            HardwareKind::Runner(s) => Some(s),
+            _ => None,
+        })
+        .carcass_holes = vec![mm(37), mm(300)];
+    }));
+    assert_eq!(id, "runner-ball-300");
+    assert!(problem.contains("300"), "{problem}");
+
+    // Holes 22.5 up, 3 across, leave room in a 60 mm box; 59 up does not.
+    let (id, problem) = refused(reload(|c| {
+        spec(c, "runner-ball-300", |k| match k {
+            HardwareKind::Runner(s) => Some(s),
+            _ => None,
+        })
+        .hole_height = mm(59);
+    }));
+    assert_eq!(id, "runner-ball-300");
+    assert!(
+        problem.contains("59") && problem.contains("60"),
+        "{problem}"
+    );
+
+    let (id, problem) = refused(reload(|c| {
+        spec(c, "handle-bar-96", |k| match k {
+            HardwareKind::Handle(s) => Some(s),
+            _ => None,
+        })
+        .length = mm(95);
+    }));
+    assert_eq!(id, "handle-bar-96");
+    assert!(
+        problem.contains("95") && problem.contains("96"),
+        "{problem}"
+    );
+}

@@ -271,6 +271,8 @@ fn a_handle_or_leg_joins_a_part_to_itself_and_nothing_else() {
     let report = validate(&[piece], &catalog);
     assert_eq!(codes(&report), vec![Code::SinglePartJoint]);
     let issue = &report.issues[0];
+    let json = serde_json::to_value(issue).unwrap();
+    assert_eq!(json["code"], "SINGLE_PART_JOINT");
     assert_eq!(issue.parts, vec!["A".to_string(), "C".to_string()]);
     assert!(
         issue.message.contains("handle") && issue.message.contains("one part"),

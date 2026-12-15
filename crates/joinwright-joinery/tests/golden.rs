@@ -256,3 +256,60 @@ fn center_of(bounds: &Aabb) -> Vec3 {
     let size = bounds.size();
     bounds.min + Vec3::new(size.x / 2, size.y / 2, size.z / 2)
 }
+
+#[test]
+fn runners_front_screws_and_legs_do_not_join_groups() {
+    let (name, params) = &carcasses()[1];
+    let mut piece = built(name, params);
+    let carcass_center = center_of(&piece.bounds().unwrap());
+    let board = loose_board(&piece);
+    let board_center = center_of(&board.bounds);
+    let board_id = board.id;
+    piece.parts.push(board);
+    let next = piece.connections.len() as u32;
+    for (i, (host, joint)) in [
+        (
+            PartId(0),
+            Joint::Runner {
+                runner: HardwareId::new("runner-ball-500"),
+            },
+        ),
+        (
+            PartId(2),
+            Joint::FrontScrews {
+                screw: HardwareId::new("screw-3.5x25"),
+            },
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        piece.connections.push(Connection {
+            id: ConnectionId(next + i as u32),
+            host,
+            guest: board_id,
+            joint,
+        });
+    }
+    // A leg joins the board to itself, and one under the bottom joins nothing new.
+    for (i, part) in [board_id, PartId(2)].into_iter().enumerate() {
+        piece.connections.push(Connection {
+            id: ConnectionId(next + 2 + i as u32),
+            host: part,
+            guest: part,
+            joint: Joint::Leg {
+                leg: HardwareId::new("leg-adjustable-100"),
+            },
+        });
+    }
+
+    let centers = group_centers(&piece);
+    for part in &piece.parts {
+        let expected = if part.id == board_id {
+            board_center
+        } else {
+            carcass_center
+        };
+        assert_eq!(centers[&part.id], expected, "part {}", part.label);
+    }
+}
