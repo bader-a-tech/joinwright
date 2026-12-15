@@ -1,8 +1,10 @@
 //! Parametric templates that generate parts and connections.
 
+mod base;
 mod builder;
 mod carcass;
 
+pub use base::Base;
 pub use carcass::{BackStyle, CarcassParams, Connector, MAX_SHELVES, TopBottomStyle};
 
 use crate::catalog::Catalog;
@@ -127,6 +129,22 @@ pub enum TemplateError {
         screw: String,
         length: Length,
         thickness: Length,
+    },
+    #[error(
+        "a plinth stands between sides that run down to the floor; set top_bottom to \"between_sides\" or use legs"
+    )]
+    PlinthNeedsSidesToFloor,
+    #[error(
+        "a plinth {height} mm high is too low to stand on and hold its connectors; make it at least {min} mm"
+    )]
+    PlinthTooLow { height: Length, min: Length },
+    #[error(
+        "a plinth {height} mm high leaves only {inside} mm inside the carcass, less than 100; make it at most {max} mm or the carcass taller"
+    )]
+    PlinthTooTall {
+        height: Length,
+        max: Length,
+        inside: Length,
     },
 }
 

@@ -69,6 +69,7 @@ prop_compose! {
             fixed_shelves: fixed.iter().map(|&f| up(18, height - 54, f)).collect(),
             adjustable_shelves: adjustable.iter().map(|&f| up(50, height - 152, f)).collect(),
             shelf_pin: HardwareId::new("shelf-pin-5"),
+            base: None,
         }
     }
 }

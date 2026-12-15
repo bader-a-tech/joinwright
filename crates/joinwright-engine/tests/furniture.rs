@@ -1,0 +1,90 @@
+//! Whole designs with bases and fronts pass every check.
+
+use joinwright_core::catalog::Catalog;
+use joinwright_core::template::Template;
+use joinwright_engine::{Command, Engine};
+use serde_json::{Value, json};
+
+/// The box of the reference kitchen base unit, with `extra` fields added or replaced.
+fn kitchen(extra: Value) -> Value {
+    let mut template = json!({
+        "template": "carcass",
+        "width": "600", "height": "870", "depth": "560",
+        "material": "melamine-white-18",
+        "top_bottom": "between_sides",
+        "back": { "style": "grooved", "material": "hdf-3" },
+        "connector": { "type": "cam_dowel", "cam": "cam-15", "dowel": "dowel-8x30" },
+        "front_edge_band": "pvc-2",
+        "base": { "type": "plinth", "height": "150" }
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        template[key] = value.clone();
+    }
+    template
+}
+
+/// The box of the reference chest of drawers on legs, with `extra` fields.
+fn chest(extra: Value) -> Value {
+    let mut template = kitchen(json!({
+        "width": "800", "height": "900", "depth": "450",
+        "back": { "style": "open" },
+        "base": { "type": "legs", "leg": "leg-adjustable-100" }
+    }));
+    for (key, value) in extra.as_object().unwrap() {
+        template[key] = value.clone();
+    }
+    template
+}
+
+fn add(engine: &mut Engine, name: &str, template: Value) {
+    let template: Template = serde_json::from_value(template).unwrap();
+    let applied = engine
+        .apply(Command::AddPiece {
+            name: name.to_string(),
+            template,
+        })
+        .unwrap_or_else(|e| panic!("{name} was refused: {e}"));
+    assert!(
+        applied.warnings.is_empty(),
+        "{name}: {:?}",
+        applied.warnings
+    );
+}
+
+#[test]
+fn bases_pass_every_check() {
+    let mut engine = Engine::new(Catalog::builtin());
+    add(&mut engine, "Kitchen box", kitchen(json!({})));
+    add(
+        &mut engine,
+        "Kitchen box with shelves",
+        kitchen(json!({ "fixed_shelves": ["450"], "adjustable_shelves": ["300", "650"] })),
+    );
+    add(
+        &mut engine,
+        "Confirmat kitchen box",
+        kitchen(json!({
+            "connector": { "type": "confirmat", "screw": "confirmat-7x50" },
+            "back": { "style": "applied", "material": "hdf-3", "screw": "screw-3.5x16" },
+            "base": { "type": "plinth", "height": "74", "setback": "30" }
+        })),
+    );
+    add(&mut engine, "Chest", chest(json!({})));
+    add(&mut engine, "Wide chest", chest(json!({ "width": "1200" })));
+    add(
+        &mut engine,
+        "Confirmat chest",
+        chest(json!({
+            "connector": { "type": "confirmat", "screw": "confirmat-7x50" },
+            "back": { "style": "grooved", "material": "hdf-3" }
+        })),
+    );
+    add(
+        &mut engine,
+        "Chest over sides",
+        chest(json!({
+            "top_bottom": "over_sides",
+            "back": { "style": "applied", "material": "hdf-3", "screw": "screw-3.5x16" }
+        })),
+    );
+}

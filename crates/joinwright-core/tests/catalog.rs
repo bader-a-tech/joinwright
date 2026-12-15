@@ -201,7 +201,7 @@ fn the_builtin_catalog_has_the_front_and_base_rules() {
             r.leg_middle_from,
             r.min_front_size,
         ],
-        [mm(50), mm(60), mm(50), mm(1000), mm(100)]
+        [mm(50), mm(60), mm(60), mm(1000), mm(100)]
     );
     assert_eq!((r.shelf_load_n_per_m2, r.max_sag_ratio), (1000, 200));
     assert_eq!((r.max_door_width, r.max_drawer_width), (mm(600), mm(1000)));

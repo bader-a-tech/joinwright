@@ -1,5 +1,6 @@
 //! The carcass template: two sides, a top, a bottom, an optional back and shelves.
 
+use super::base::{self, Base, BaseLayout};
 use super::builder::Builder;
 use super::{Crowding, TemplateError};
 use crate::catalog::{Catalog, MAX_LENGTH, Rules};
@@ -102,16 +103,16 @@ pub struct CarcassParams {
     #[serde(default)]
     pub front_edge_band: Option<EdgeBandId>,
     /// Heights of fixed shelf undersides above the floor, in millimeters, in any order.
-    /// Each must lie between the top face of the bottom (the board thickness) and the
-    /// height minus two board thicknesses. Fixed shelves are joined with the connector,
-    /// so they may not crowd each other, the top, the bottom or their fittings. At most
-    /// 50 of them.
+    /// Each must lie between the top face of the bottom (the board thickness, plus the
+    /// plinth or leg height with a base) and the height minus two board thicknesses.
+    /// Fixed shelves are joined with the connector, so they may not crowd each other,
+    /// the top, the bottom or their fittings. At most 50 of them.
     #[serde(default)]
     pub fixed_shelves: Vec<Length>,
     /// Requested heights of adjustable shelf undersides above the floor, in millimeters,
     /// at most 50 of them.
-    /// Each request must lie between the board thickness and the height minus two board
-    /// thicknesses, then snaps to the nearest pin row of the catalog's System 32 grid
+    /// Each request must lie between the top face of the bottom and the height minus
+    /// two board thicknesses, then snaps to the nearest pin row of the catalog's System 32 grid
     /// (rows every 32 mm in the built-in catalog). The snapped row must not be above
     /// the height minus two board thicknesses either, and no two shelves may snap to the
     /// same row. The shelves rest on `shelf_pin` and are shorter than the inside width
@@ -124,6 +125,11 @@ pub struct CarcassParams {
     /// and is only used when there are adjustable shelves.
     #[serde(default = "default_shelf_pin")]
     pub shelf_pin: HardwareId,
+    /// What the carcass stands on: a plinth or legs. Leave it out or set it to null to
+    /// stand it on the floor. With a base, `height` is still the overall height from the
+    /// floor, and every shelf height is still measured from the floor.
+    #[serde(default)]
+    pub base: Option<Base>,
 }
 
 fn default_shelf_pin() -> HardwareId {
@@ -131,7 +137,7 @@ fn default_shelf_pin() -> HardwareId {
 }
 
 /// Smallest inside width or height the template accepts.
-const MIN_OPENING: Length = Length::mm(100);
+pub(super) const MIN_OPENING: Length = Length::mm(100);
 const MIN_DEPTH: Length = Length::mm(100);
 
 /// The most fixed shelves, and separately the most adjustable shelves, one carcass
@@ -171,6 +177,7 @@ pub(super) fn build(
     let back = back_layout(&p.back, catalog)?;
     check_back_fits(&back, p, t, rules)?;
     check_board_fits(p, t, catalog)?;
+    let base = base::layout(p, t, catalog)?;
 
     let (w, h, d) = (p.width, p.height, p.depth);
     let zero = Length::ZERO;
@@ -185,9 +192,14 @@ pub(super) fn build(
         _ => box_depth,
     };
 
+    // The box starts at `floor`, on the floor or on the legs, and its bottom panel at
+    // `bottom_z`, which a plinth raises. Shelves are measured from the floor.
+    let floor = base.floor();
+    let bottom_z = base.bottom();
+
     // Shelves. `low` is the top face of the bottom panel; `high` is the highest
     // shelf underside that still leaves room for the shelf below the top.
-    let low = t;
+    let low = bottom_z + t;
     let high = h - t - t;
     for (index, &z) in p.fixed_shelves.iter().enumerate() {
         if !(low..=high).contains(&z) {
@@ -232,20 +244,20 @@ pub(super) fn build(
             snapped.push(z);
         }
     }
-    let panels = horizontal_panels(p, t, &snapped);
+    let panels = horizontal_panels(p, t, bottom_z, &snapped);
     snapped.sort();
     if let Some(pair) = snapped.windows(2).find(|pair| pair[0] == pair[1]) {
         return Err(TemplateError::AdjustableShelvesShareRow { row: pair[0] });
     }
     check_shelf_room(p, t, &panels, pin_hole, catalog)?;
-    check_housings_open(p, t, &panels, catalog)?;
+    check_housings_open(p, t, floor + (h - floor) / 2, &panels, catalog)?;
 
     let mut b = Builder::new(id, name, p.front_edge_band.clone());
 
     // Sides, bottom and top.
     let (side_z0, side_z1, panel_x0, panel_x1) = match p.top_bottom {
-        TopBottomStyle::BetweenSides => (zero, h, t, w - t),
-        TopBottomStyle::OverSides => (t, h - t, zero, w),
+        TopBottomStyle::BetweenSides => (floor, h, t, w - t),
+        TopBottomStyle::OverSides => (floor + t, h - t, zero, w),
     };
     let mat = &p.material;
     let left = b.panel(
@@ -267,8 +279,8 @@ pub(super) fn build(
     let bottom = b.panel(
         Role::Bottom,
         mat,
-        Vec3::new(panel_x0, zero, zero),
-        Vec3::new(panel_x1, box_depth, t),
+        Vec3::new(panel_x0, zero, bottom_z),
+        Vec3::new(panel_x1, box_depth, bottom_z + t),
         Axis::Z,
         Some(Axis::X),
     );
@@ -310,7 +322,7 @@ pub(super) fn build(
             let panel = b.panel(
                 Role::Back,
                 material,
-                Vec3::new(t - reach, y1 - *thickness, t - reach),
+                Vec3::new(t - reach, y1 - *thickness, bottom_z + t - reach),
                 Vec3::new(w - t + reach, y1, h - t + reach),
                 Axis::Y,
                 Some(Axis::Z),
@@ -327,7 +339,7 @@ pub(super) fn build(
             let panel = b.panel(
                 Role::Back,
                 material,
-                Vec3::new(zero, d - *thickness, zero),
+                Vec3::new(zero, d - *thickness, floor),
                 Vec3::new(w, d, h),
                 Axis::Y,
                 Some(Axis::Z),
@@ -378,17 +390,43 @@ pub(super) fn build(
         }
     }
 
+    match &base {
+        BaseLayout::None => {}
+        BaseLayout::Plinth { height, setback } => {
+            let plinth = b.panel(
+                Role::Plinth,
+                mat,
+                Vec3::new(t, *setback, zero),
+                Vec3::new(w - t, *setback + t, *height),
+                Axis::Y,
+                Some(Axis::X),
+            );
+            for side in [left, right] {
+                b.connect(side, plinth, joint.clone());
+            }
+        }
+        BaseLayout::Legs { leg, .. } => {
+            let count = if w > rules.leg_middle_from { 6 } else { 4 };
+            for _ in 0..count {
+                b.connect(bottom, bottom, Joint::Leg { leg: leg.clone() });
+            }
+        }
+    }
+
     Ok(b.finish())
 }
 
-fn material_thickness(id: &MaterialId, catalog: &Catalog) -> Result<Length, TemplateError> {
+pub(super) fn material_thickness(
+    id: &MaterialId,
+    catalog: &Catalog,
+) -> Result<Length, TemplateError> {
     catalog
         .material(id)
         .map(|m| m.thickness)
         .ok_or_else(|| TemplateError::UnknownMaterial(id.0.clone()))
 }
 
-fn hardware_kind<'a>(
+pub(super) fn hardware_kind<'a>(
     id: &HardwareId,
     catalog: &'a Catalog,
     expected: &'static str,
@@ -677,10 +715,15 @@ struct Panel {
 /// The bottom, the top, the fixed shelves and the adjustable shelves, in that order.
 /// `adjustable` holds adjustable shelf undersides snapped to the pin grid, in the
 /// order they were requested, so names keep the requested index.
-fn horizontal_panels(p: &CarcassParams, t: Length, adjustable: &[Length]) -> Vec<Panel> {
+fn horizontal_panels(
+    p: &CarcassParams,
+    t: Length,
+    bottom_z: Length,
+    adjustable: &[Length],
+) -> Vec<Panel> {
     let panel = |name: String, level, z| Panel { name, level, z };
     let mut panels = vec![
-        panel("the bottom".to_string(), Level::Bottom, Length::ZERO),
+        panel("the bottom".to_string(), Level::Bottom, bottom_z),
         panel("the top".to_string(), Level::Top, p.height - t),
     ];
     for (index, &z) in p.fixed_shelves.iter().enumerate() {
@@ -709,8 +752,10 @@ fn side_band(panel: &Panel, p: &CarcassParams, t: Length, reach: &Reach, pin: Le
     let over = p.top_bottom == TopBottomStyle::OverSides;
     match panel.level {
         Level::Bottom if over => Band {
-            face: reach.open_at_end.map(|(near, far)| (t + near, t + far)),
-            holes: (t, t + reach.into_end),
+            face: reach
+                .open_at_end
+                .map(|(near, far)| (z + t + near, z + t + far)),
+            holes: (z + t, z + t + reach.into_end),
         },
         Level::Top if over => Band {
             face: reach
@@ -788,11 +833,13 @@ fn check_shelf_room(
 /// Rejects panels that cover the cam housings in another panel's face. A horizontal
 /// panel joined to the sides by cams has its housings in the face that looks toward
 /// the middle of the carcass: its top face if its middle is at or below the middle
-/// of the carcass, its underside otherwise. The cams go in through that face, so no
+/// of the carcass box, `middle`, which leaves out any legs, and its underside
+/// otherwise. The cams go in through that face, so no
 /// other panel may come closer to it than the housing is deep.
 fn check_housings_open(
     p: &CarcassParams,
     t: Length,
+    middle: Length,
     panels: &[Panel],
     catalog: &Catalog,
 ) -> Result<(), TemplateError> {
@@ -815,7 +862,7 @@ fn check_housings_open(
         }
         let z = covered.z;
         // The face with the housings, and the stretch in front of it that stays clear.
-        let (face, clear) = if z + t / 2 > p.height / 2 {
+        let (face, clear) = if z + t / 2 > middle {
             (z, (z - needed, z))
         } else {
             (z + t, (z + t, z + t + needed))

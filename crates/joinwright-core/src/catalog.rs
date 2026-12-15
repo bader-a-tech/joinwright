@@ -65,7 +65,8 @@ pub struct Rules {
     /// Default distance from the front of the carcass to the front of a plinth.
     pub plinth_setback: Length,
     pub min_plinth_height: Length,
-    /// Distance from the carcass's outer edges to the middle of a corner leg.
+    /// Distance from the edges of the bottom panel to the middle of a corner leg. It must
+    /// keep the leg's screws clear of the connectors near the bottom's ends.
     pub leg_inset: Length,
     /// Carcasses wider than this get a leg under the middle of the front and back.
     pub leg_middle_from: Length,

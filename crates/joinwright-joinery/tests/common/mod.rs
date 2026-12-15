@@ -31,6 +31,7 @@ pub fn bookcase() -> CarcassParams {
         fixed_shelves: vec![Length::mm(1000)],
         adjustable_shelves: vec![Length::mm(400), Length::mm(1500)],
         shelf_pin: HardwareId::new("shelf-pin-5"),
+        base: None,
     }
 }
 

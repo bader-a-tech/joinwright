@@ -70,6 +70,7 @@ fn params(
         fixed_shelves,
         adjustable_shelves,
         shelf_pin: HardwareId::new("shelf-pin-5"),
+        base: None,
     }
 }
 

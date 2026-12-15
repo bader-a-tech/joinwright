@@ -146,7 +146,7 @@
     "tall_door_from": "1200",
     "plinth_setback": "50",
     "min_plinth_height": "60",
-    "leg_inset": "50",
+    "leg_inset": "60",
     "leg_middle_from": "1000",
     "min_front_size": "100",
     "shelf_load_n_per_m2": 1000,

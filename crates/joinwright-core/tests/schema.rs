@@ -206,3 +206,16 @@ fn the_carcass_schema_lists_required_fields_and_rejects_extras() {
         );
     }
 }
+
+#[test]
+fn the_base_schema_matches_what_serde_accepts() {
+    use joinwright_core::template::Base;
+    let base = serde_json::to_value(schemars::schema_for!(Base)).unwrap();
+    assert_tagged_variants_are_closed(&base, "type", &["plinth", "legs"]);
+    let carcass = serde_json::to_value(schemars::schema_for!(CarcassParams)).unwrap();
+    assert!(!strings(&carcass["required"]).contains(&"base"));
+    let description = carcass["properties"]["base"]["description"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(description.contains("plinth"), "{description}");
+}

@@ -72,6 +72,7 @@ fn carcasses() -> Vec<(String, CarcassParams)> {
                         fixed_shelves: vec![Length::mm(500)],
                         adjustable_shelves: vec![Length::mm(250), Length::mm(760)],
                         shelf_pin: HardwareId::new("shelf-pin-5"),
+                        base: None,
                     },
                 ));
             }
@@ -234,12 +235,6 @@ fn the_new_joints_are_not_compiled_yet() {
                 handle: HardwareId::new("handle-bar-128"),
             },
             "handle",
-        ),
-        (
-            Joint::Leg {
-                leg: HardwareId::new("leg-adjustable-100"),
-            },
-            "leg",
         ),
     ] {
         let mut piece = built(name, params);

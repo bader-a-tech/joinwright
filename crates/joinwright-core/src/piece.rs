@@ -185,6 +185,7 @@ mod tests {
             Role::Back,
             Role::FixedShelf,
             Role::AdjustableShelf,
+            Role::Plinth,
         ] {
             assert_eq!(serde_json::to_value(role).unwrap(), role.as_str());
         }

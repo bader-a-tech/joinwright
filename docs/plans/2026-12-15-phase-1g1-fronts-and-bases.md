@@ -100,13 +100,13 @@ No behavior change for existing designs; this is what makes the later tasks safe
 
 **Files:** `template/carcass.rs`, `template/base.rs`, `part.rs` (`Role::Plinth`), `joinery/src/fittings.rs`, tests in `crates/joinwright-core/tests/base.rs` and `crates/joinwright-joinery/tests/fittings.rs`.
 
-- [ ] **Step 1: Tests.**
+- [x] **Step 1: Tests.**
   - `base: {"type": "plinth", "height": "150"}` on the reference kitchen box (no fronts): the sides run z 0 to 870, the bottom sits at z 150 to 168, a part labelled after the shelves with role `plinth` spans x 18 to 582, y 50 to 68, z 0 to 150, and it is joined to both sides with the carcass connector. Shelves and pin rows are measured from the floor, so the lowest allowed fixed shelf is 168 and the pin grid starts 32 above 168.
   - `setback` given as 70 moves the plinth to y 70 to 88. A plinth with `top_bottom: over_sides` is refused (`PlinthNeedsSidesToFloor`). A plinth lower than `min_plinth_height` or leaving less than 100 mm of inside height is refused with the numbers.
   - `base: {"type": "legs", "leg": "leg-adjustable-100"}` on the reference chest box: every carcass part is 100 higher than without a base and the carcass stands from z 100 to 900. Four `Leg` connections on the bottom, centered at x 68 and 732, y 50 and 400 (the bottom spans x 18 to 782, y 0 to 450), each with four `LegScrew` pilots (3 across, 10 deep) drilled up into the bottom's underside at z 100, at ±20 in x and y. A width over 1000 adds a leg at the middle of the front and back rows (six).
   - The hardware list counts `leg-adjustable-100` × 4 and the plinth's connector fittings.
-- [ ] **Step 2: Implement.** `Base` enum, tagged `type`, `deny_unknown_fields`: `Plinth { height, #[serde(default)] setback: Option<Length> }` and `Legs { leg: HardwareId }`, field `base: Option<Base>` on `CarcassParams`. `height` stays the overall height. Leg placement goes in `joinery/src/fittings.rs` (`legs`), derived from the bottom's bounds and the rules, like other joints.
-- [ ] **Step 3:** Gates, commit "Stand a carcass on a plinth or legs".
+- [x] **Step 2: Implement.** `Base` enum, tagged `type`, `deny_unknown_fields`: `Plinth { height, #[serde(default)] setback: Option<Length> }` and `Legs { leg: HardwareId }`, field `base: Option<Base>` on `CarcassParams`. `height` stays the overall height. Leg placement goes in `joinery/src/fittings.rs` (`legs`), derived from the bottom's bounds and the rules, like other joints.
+- [x] **Step 3:** Gates, commit "Stand a carcass on a plinth or legs".
 
 ### Task 4: The front layout and doors
 

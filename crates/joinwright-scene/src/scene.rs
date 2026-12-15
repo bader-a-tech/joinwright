@@ -252,6 +252,7 @@ fn overcut(region: &Aabb, board: &Aabb) -> Aabb {
 fn color(role: Role) -> (f32, f32, f32) {
     match role {
         Role::Back => (0.78, 0.72, 0.62),
+        Role::Plinth => (0.55, 0.53, 0.50),
         Role::Side | Role::Bottom | Role::Top | Role::FixedShelf | Role::AdjustableShelf => {
             (0.94, 0.93, 0.90)
         }

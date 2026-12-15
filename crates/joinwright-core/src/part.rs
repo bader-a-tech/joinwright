@@ -20,6 +20,9 @@ pub enum Role {
     Back,
     FixedShelf,
     AdjustableShelf,
+    /// The board under the front of a carcass, between the sides, that hides the space
+    /// under the bottom.
+    Plinth,
 }
 
 impl Role {
@@ -32,6 +35,7 @@ impl Role {
             Role::Back => "back",
             Role::FixedShelf => "fixed_shelf",
             Role::AdjustableShelf => "adjustable_shelf",
+            Role::Plinth => "plinth",
         }
     }
 }

@@ -1,10 +1,12 @@
 //! Joinery: turns each connection of a piece into exact holes and grooves.
 
 mod connectors;
+mod fittings;
 mod frame;
 mod panels;
 mod stations;
 
+pub use fittings::{LegError, legs};
 pub use frame::{FrameError, JointFrame, edge_to_face, facing};
 pub use panels::{back_groove, shelf_pins};
 pub use stations::{TooShort, dowels, stations};
@@ -129,6 +131,12 @@ pub enum JoineryError {
     LeavesPart {
         connection: ConnectionId,
         label: String,
+    },
+    #[error("connection {}: part {label} can't stand on these legs: {problem}", .connection.0)]
+    BadLegs {
+        connection: ConnectionId,
+        label: String,
+        problem: LegError,
     },
     #[error("connection {}: this build can't drill {joint} joints yet", .connection.0)]
     NotYetSupported {
@@ -311,11 +319,32 @@ fn place(
             })?;
             vec![groove]
         }
+        Joint::Leg { leg } => {
+            let HardwareKind::Leg(spec) = hardware(catalog, id, leg)? else {
+                return Err(wrong_kind(id, leg, "leg"));
+            };
+            let set: Vec<ConnectionId> = piece
+                .connections
+                .iter()
+                .filter(|c| matches!(c.joint, Joint::Leg { .. }) && c.host == host.id)
+                .map(|c| c.id)
+                .collect();
+            let index = set
+                .iter()
+                .position(|&c| c == id)
+                .expect("the connection is one of its part's legs");
+            fittings::legs(id, host, spec, index, set.len(), rules).map_err(|problem| {
+                JoineryError::BadLegs {
+                    connection: id,
+                    label: host.label.clone(),
+                    problem,
+                }
+            })?
+        }
         Joint::Hinge { .. }
         | Joint::Runner { .. }
         | Joint::FrontScrews { .. }
-        | Joint::Handle { .. }
-        | Joint::Leg { .. } => {
+        | Joint::Handle { .. } => {
             return Err(JoineryError::NotYetSupported {
                 connection: id,
                 joint: connection.joint.name(),
