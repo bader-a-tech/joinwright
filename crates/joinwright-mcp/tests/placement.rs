@@ -190,3 +190,36 @@ async fn the_tools_explain_the_room_s_axes() {
     assert!(schema.contains("place_piece"), "{schema}");
     h.stop().await;
 }
+
+#[tokio::test]
+async fn units_that_overlap_come_back_with_a_warning() {
+    let h = common::start().await;
+    for (name, x) in [("Base unit 1", 0), ("Base unit 2", 600)] {
+        let added = h
+            .ok(
+                "add_carcass",
+                json!({
+                    "document": DOC, "name": name, "carcass": base_unit(),
+                    "placement": { "x": x, "y": 0, "z": 0 }
+                }),
+            )
+            .await;
+        assert_eq!(added["warnings"], json!([]), "touching is fine: {added}");
+    }
+    let moved = h
+        .ok(
+            "place_piece",
+            json!({ "document": DOC, "piece_id": 1, "x": 550, "y": 0, "z": 0 }),
+        )
+        .await;
+    let warnings = moved["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{moved}");
+    assert_eq!(warnings[0]["code"], "PIECES_OVERLAP");
+    assert_eq!(warnings[0]["severity"], "warning");
+    let message = warnings[0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Base unit 1 and Base unit 2 overlap in the room by 50 x 578 x 870 mm"),
+        "{message}"
+    );
+    h.stop().await;
+}

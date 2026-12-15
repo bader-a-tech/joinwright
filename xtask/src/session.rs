@@ -963,8 +963,28 @@ async fn placement(s: &Session, report: &mut Vec<String>) -> Result<(), String> 
     ensure((low[0] - 1300.0).abs() < 0.01, || {
         format!("Base unit 2 should now start at x 1300, not {}", low[0])
     })?;
+    // Pushed 100 into its neighbour, it is kept but comes back with a warning.
+    let pushed = s
+        .ok(
+            "place_piece",
+            json!({ "document": doc, "piece_id": 2, "x": 1128, "y": -560, "z": 0 }),
+        )
+        .await?;
+    let warnings = pushed["warnings"].as_array().cloned().unwrap_or_default();
+    let message = warnings
+        .first()
+        .and_then(|warning| warning["message"].as_str())
+        .unwrap_or_default();
+    ensure(
+        warnings.len() == 1
+            && warnings[0]["code"] == "PIECES_OVERLAP"
+            && message.starts_with(
+                "Base unit 1 and Base unit 2 overlap in the room by 100 x 578 x 870 mm",
+            ),
+        || format!("pushing Base unit 2 into Base unit 1 should warn once: {pushed}"),
+    )?;
     report.push(format!(
-        "a kitchen run placed in a room (a unit turned into the corner, two units side by side, a wall unit above) is drawn where get_design says; place_piece moved one unit in {:.0} ms, redrawing it and keeping the other three",
+        "a kitchen run placed in a room (a unit turned into the corner, two units side by side, a wall unit above) is drawn where get_design says; place_piece moved one unit in {:.0} ms, redrawing it and keeping the other three; pushed 100 mm into its neighbour it came back with PIECES_OVERLAP",
         millis(took)
     ));
     Ok(())

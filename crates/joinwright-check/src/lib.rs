@@ -3,6 +3,7 @@
 mod collisions;
 mod connectivity;
 mod holes;
+mod overlap;
 mod proportion;
 mod report;
 mod sheets;
@@ -15,7 +16,7 @@ use joinwright_core::piece::Piece;
 
 /// Checks compiled pieces. Later checks measure parts, so they run only on pieces
 /// whose structure is sound, and the proportion warnings only on pieces with no
-/// errors.
+/// errors. Last, placed pieces whose boards share space in the room are warned about.
 pub fn validate(pieces: &[Piece], catalog: &Catalog) -> Report {
     let mut issues = Vec::new();
     for piece in pieces {
@@ -35,5 +36,6 @@ pub fn validate(pieces: &[Piece], catalog: &Catalog) -> Report {
             proportion::check(piece, catalog, &mut issues);
         }
     }
+    overlap::check(pieces, &mut issues);
     Report { issues }
 }

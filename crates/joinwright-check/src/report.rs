@@ -35,6 +35,7 @@ pub enum Code {
     ShelfSag,
     DoorTooWide,
     DrawerTooWide,
+    PiecesOverlap,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
