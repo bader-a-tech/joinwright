@@ -331,3 +331,50 @@ fn help_and_refusals_go_to_stderr() {
     assert!(refused.stdout.is_empty());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("loopback"));
 }
+
+#[tokio::test]
+async fn the_bridge_lists_and_reads_the_guide_and_prompt_with_or_without_freecad() {
+    use rmcp::model::{GetPromptRequestParams, ReadResourceRequestParams};
+    let port = free_port();
+    let agent = through_bridge(&url(port)).await;
+    let guide = "joinwright://design-guide";
+    // Without FreeCAD, from the bridge itself.
+    let resources = agent.list_all_resources().await.unwrap();
+    assert!(resources.iter().any(|r| r.uri == guide), "{resources:?}");
+    let alone = agent
+        .read_resource(ReadResourceRequestParams::new(guide))
+        .await
+        .unwrap();
+    let prompts = agent.list_all_prompts().await.unwrap();
+    assert!(prompts.iter().any(|p| p.name == "design_furniture"));
+    let prompt = agent
+        .get_prompt(GetPromptRequestParams::new("design_furniture"))
+        .await
+        .unwrap();
+    // With FreeCAD, passed on unchanged: the same as asking FreeCAD directly.
+    let freecad = FreeCad::on(port, common::fake().await).await;
+    let http = direct(&url(port)).await;
+    let read = agent
+        .read_resource(ReadResourceRequestParams::new(guide))
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        serde_json::to_value(&alone).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(agent.list_all_prompts().await.unwrap()).unwrap(),
+        serde_json::to_value(http.list_all_prompts().await.unwrap()).unwrap()
+    );
+    let served = http
+        .get_prompt(GetPromptRequestParams::new("design_furniture"))
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&prompt).unwrap(),
+        serde_json::to_value(&served).unwrap()
+    );
+    let _ = agent.cancel().await;
+    let _ = http.cancel().await;
+    freecad.stop().await;
+}

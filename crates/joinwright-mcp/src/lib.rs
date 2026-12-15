@@ -11,9 +11,10 @@ use joinwright_cad::CadHandle;
 use joinwright_core::catalog::Catalog;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::model::{
-    CallToolResult, Implementation, ListResourcesResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-    ResourceContents, ServerCapabilities, ServerConfig, Tool,
+    CallToolResult, ContentBlock, GetPromptRequestParams, GetPromptResponse, GetPromptResult,
+    Implementation, ListPromptsResult, ListResourcesResult, PaginatedRequestParams, Prompt,
+    PromptArgument, PromptMessage, ReadResourceRequestParams, ReadResourceResponse,
+    ReadResourceResult, Resource, ResourceContents, Role, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, tool_handler};
@@ -23,12 +24,23 @@ use std::sync::Arc;
 
 const CATALOG_URI: &str = "joinwright://catalog";
 
+/// Where the design guide is served.
+const GUIDE_URI: &str = "joinwright://design-guide";
+
+/// Sizes that work for each kind of furniture and how to lay pieces out in a room, for
+/// agents to read before they design.
+const DESIGN_GUIDE: &str = include_str!("design-guide.md");
+
+/// The prompt that starts a design session with the guide.
+const DESIGN_PROMPT: &str = "design_furniture";
+
 const INSTRUCTIONS: &str = "Joinwright drives FreeCAD. Start with list_documents: every tool but get_catalog takes `document`, the `name` of an open document from there, or make one with new_document or open one with open_document. \
 Everything is in millimeters, and angles are in degrees. \
 Each change is one step in FreeCAD's undo history, so undo takes back exactly one call, and a refused call changes nothing: its error has a code and says what to fix. If a call times out, read the document (list_objects or get_design) before trying it again, because it may have been done. \
 For furniture (cabinets, bookcases, wardrobes) use the furniture tools, which build exact boards with every hole and groove and check the design: call get_catalog for the material, edge band and hardware ids, then add_carcass, and change a piece with update_carcass using the piece id it returns. \
 A carcass can stand on a plinth or legs (`base`) and carry `fronts`: doors on cup hinges and drawers on runners, with a catalog handle on every front if you name one. Its `sections` are listed from the bottom up: the first section is the lowest front, the last the highest. \
 A kept change can come back with `warnings`, such as a shelf that sags or a door too wide; they don't stop the change, but tell the user and offer the fix the message gives. \
+Before designing furniture, read the design guide, the resource joinwright://design-guide, which the design_furniture prompt starts with: it has the sizes that work and how to lay out a room. Joinwright builds each cabinet; you decide the sizes and where each piece stands. Give add_carcass a `placement`, or move a piece later with place_piece: `x`, `y` and `z` of its front left bottom corner in millimeters (+x along the front, +y toward the back, +z up) and `rotation` in quarter turns counterclockwise seen from above. Units side by side should touch; a PIECES_OVERLAP warning means two pieces share space. \
 The design is kept in the document and saved with it; get_design shows every part, get_cut_list and get_hardware_list say what to cut and buy, and export_project and import_project move a design between documents. \
 Change furniture only with the furniture tools, never by editing its boards. \
 For anything else use the general tools: create_shape and extrude_profile make solids, boolean, fillet and chamfer shape them, set_placement and set_property change them, and list_objects, get_object and measure read them. \
@@ -163,31 +175,89 @@ pub fn server_info() -> ServerConfig {
         ServerCapabilities::builder()
             .enable_tools()
             .enable_resources()
+            .enable_prompts()
             .build(),
     )
     .with_server_info(Implementation::new("joinwright", env!("CARGO_PKG_VERSION")))
     .with_instructions(INSTRUCTIONS)
 }
 
-/// The resources the server offers: the catalog.
+/// The resources the server offers: the catalog and the design guide.
 fn resources() -> ListResourcesResult {
     ListResourcesResult::with_all_items(vec![
         Resource::new(CATALOG_URI, "catalog").with_mime_type("application/json"),
+        Resource::new(GUIDE_URI, "design-guide")
+            .with_description("Read before designing furniture: the sizes that work for kitchens, wardrobes, bookcases and desks, and how to stand pieces in a room with place_piece.")
+            .with_mime_type("text/markdown"),
     ])
 }
 
-/// Reads the resource at `uri` from `catalog`.
-fn read_catalog(catalog: &Catalog, uri: &str) -> Result<ReadResourceResult, McpError> {
-    if uri != CATALOG_URI {
-        return Err(McpError::resource_not_found(
-            "no such resource",
-            Some(serde_json::json!({ "uri": uri })),
+/// Reads the resource at `uri`: the catalog, from `catalog`, or the design guide.
+fn read_resource(catalog: &Catalog, uri: &str) -> Result<ReadResourceResult, McpError> {
+    let contents = match uri {
+        CATALOG_URI => {
+            let text = serde_json::to_string_pretty(catalog).expect("the catalog serializes");
+            ResourceContents::text(text, uri).with_mime_type("application/json")
+        }
+        GUIDE_URI => ResourceContents::text(DESIGN_GUIDE, uri).with_mime_type("text/markdown"),
+        _ => {
+            return Err(McpError::resource_not_found(
+                "no such resource",
+                Some(serde_json::json!({ "uri": uri })),
+            ));
+        }
+    };
+    Ok(ReadResourceResult::new(vec![contents]))
+}
+
+/// The prompts the server offers: one that starts a design with the guide.
+fn prompts() -> ListPromptsResult {
+    ListPromptsResult::with_all_items(vec![Prompt::new(
+        DESIGN_PROMPT,
+        Some("Design furniture with Joinwright: starts with the design guide, its sizes and how to lay pieces out in a room."),
+        Some(vec![
+            PromptArgument::new("request")
+                .with_description("What to design, such as \"a kitchen along a 3 m wall\". Leave it out to be asked.")
+                .with_required(false),
+        ]),
+    )])
+}
+
+/// The prompt called `name`, with its `request` filled in if given.
+fn prompt(request: &GetPromptRequestParams) -> Result<GetPromptResult, McpError> {
+    if request.name != DESIGN_PROMPT {
+        return Err(McpError::invalid_params(
+            format!(
+                "there is no prompt {:?}; the one prompt is {DESIGN_PROMPT}",
+                request.name
+            ),
+            None,
         ));
     }
-    let text = serde_json::to_string_pretty(catalog).expect("the catalog serializes");
-    Ok(ReadResourceResult::new(vec![
-        ResourceContents::text(text, uri).with_mime_type("application/json"),
-    ]))
+    let wanted = request
+        .arguments
+        .as_ref()
+        .and_then(|arguments| arguments.get("request"))
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let opening = match wanted {
+        Some(text) => format!("I want to design this with Joinwright: {text}."),
+        None => "I want to design furniture with Joinwright.".to_string(),
+    };
+    let text = format!(
+        "{opening} Before you design, read the design guide below (it is also the resource {GUIDE_URI}): it has the sizes that work and how to stand each piece in the room. Joinwright builds the cabinets; you decide the sizes and the layout. Ask me what you need to know about the room first."
+    );
+    Ok(GetPromptResult::new(vec![
+        PromptMessage::new_text(Role::User, text),
+        PromptMessage::new(
+            Role::User,
+            ContentBlock::resource(
+                ResourceContents::text(DESIGN_GUIDE, GUIDE_URI).with_mime_type("text/markdown"),
+            ),
+        ),
+    ])
+    .with_description("Design furniture with Joinwright, starting from the design guide"))
 }
 
 #[tool_handler(router = self.tools)]
@@ -209,7 +279,23 @@ impl ServerHandler for JoinwrightServer {
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
-        read_catalog(&self.catalog, &request.uri).map(Into::into)
+        read_resource(&self.catalog, &request.uri).map(Into::into)
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, McpError> {
+        Ok(prompts())
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, McpError> {
+        prompt(&request).map(Into::into)
     }
 }
 

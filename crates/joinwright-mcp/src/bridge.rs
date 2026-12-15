@@ -9,11 +9,14 @@
 //! and the catalog are still listed, from the same router the server uses, and each
 //! call says to start FreeCAD.
 
-use crate::{JoinwrightServer, Settings, read_catalog, resources, server_info, views};
+use crate::{
+    JoinwrightServer, Settings, prompt, prompts, read_resource, resources, server_info, views,
+};
 use joinwright_core::catalog::Catalog;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, ListResourcesResult, ListToolsResult,
-    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerConfig,
+    CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse,
+    ListPromptsResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ServerConfig,
 };
 use rmcp::service::{Peer, RequestContext, RunningService, ServiceError};
 use rmcp::transport::StreamableHttpClientTransport;
@@ -190,6 +193,40 @@ impl ServerHandler for Bridge {
                 Err(_) => self.forget(connected.generation).await,
             }
         }
-        read_catalog(&self.catalog, &request.uri).map(Into::into)
+        read_resource(&self.catalog, &request.uri).map(Into::into)
+    }
+
+    async fn list_prompts(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, McpError> {
+        if let Ok(connected) = self.connect().await {
+            match connected.peer.list_prompts(request).await {
+                Ok(listed) => return Ok(listed),
+                Err(ServiceError::McpError(error)) if !session_expired(&error) => {
+                    return Err(error);
+                }
+                Err(_) => self.forget(connected.generation).await,
+            }
+        }
+        Ok(prompts())
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, McpError> {
+        if let Ok(connected) = self.connect().await {
+            match connected.peer.get_prompt(request.clone()).await {
+                Ok(got) => return Ok(got.into()),
+                Err(ServiceError::McpError(error)) if !session_expired(&error) => {
+                    return Err(error);
+                }
+                Err(_) => self.forget(connected.generation).await,
+            }
+        }
+        prompt(&request).map(Into::into)
     }
 }
