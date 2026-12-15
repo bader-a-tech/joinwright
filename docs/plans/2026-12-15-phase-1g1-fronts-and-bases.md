@@ -161,12 +161,12 @@ No behavior change for existing designs; this is what makes the later tasks safe
 
 **Files:** `crates/joinwright-check/src/{proportion.rs,report.rs,lib.rs}`, tests.
 
-- [ ] **Step 1: Tests.**
+- [x] **Step 1: Tests.**
   - `SHELF_SAG`: sag = 5 · p · L⁴ · 12 / (384 · E · t³) with p = `shelf_load_n_per_m2` / 10⁶ N/mm², L the shelf length across its supports in mm, t its thickness, E the material's modulus; warn when sag > L / `max_sag_ratio`. An 800 wide melamine carcass (shelf 764 long) gives no warning (about 3.0 mm against 3.8); a 1000 wide one (964 long) warns (about 7.7 mm against 4.8); the same 1000 wide carcass in `birch-ply-18` does not. The message gives the sag, the limit and the fixes.
   - `DOOR_TOO_WIDE` for a single door 797 wide, not for a pair. `DRAWER_TOO_WIDE` for a drawer front over 1000.
   - All three are `Severity::Warning`, so the engine keeps the change and returns them in `warnings`.
-- [ ] **Step 2: Implement** a `proportion` validator that runs after the others when there are no errors. Add the three codes to `Code`.
-- [ ] **Step 3:** Gates, commit "Warn about sagging shelves and wide fronts".
+- [x] **Step 2: Implement** a `proportion` validator that runs after the others when there are no errors. Add the three codes to `Code`.
+- [x] **Step 3:** Gates, commit "Warn about sagging shelves and wide fronts".
 
 ### Task 8: MCP, scene and FreeCAD
 

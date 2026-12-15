@@ -113,15 +113,19 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// Every carcass the template accepts compiles and validates. The only issue a
-    /// sound carcass may have is a part larger than its sheet, which depends on size.
+    /// Every carcass the template accepts compiles and validates. The only issues a
+    /// sound carcass may have depend on its size: a part larger than its sheet, or a
+    /// shelf long enough to sag.
     #[test]
     fn every_accepted_carcass_validates(params in carcass_params()) {
         let catalog = Catalog::builtin();
         let piece = accepted(params, &catalog)?;
         let report = validate(&[piece], &catalog);
         prop_assert!(
-            report.issues.iter().all(|issue| issue.code == Code::PanelExceedsSheet),
+            report
+                .issues
+                .iter()
+                .all(|issue| matches!(issue.code, Code::PanelExceedsSheet | Code::ShelfSag)),
             "unexpected issues: {:?}",
             report.issues
         );

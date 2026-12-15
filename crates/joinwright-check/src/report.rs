@@ -32,6 +32,9 @@ pub enum Code {
     HolesMeet,
     FeatureOutOfRange,
     SinglePartJoint,
+    ShelfSag,
+    DoorTooWide,
+    DrawerTooWide,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -53,6 +56,13 @@ impl Issue {
             piece: piece.name.clone(),
             parts: parts.iter().map(|label| label.to_string()).collect(),
             message,
+        }
+    }
+
+    pub(crate) fn warning(code: Code, piece: &Piece, parts: &[&str], message: String) -> Issue {
+        Issue {
+            severity: Severity::Warning,
+            ..Issue::error(code, piece, parts, message)
         }
     }
 }

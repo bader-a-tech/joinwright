@@ -3,6 +3,7 @@
 mod collisions;
 mod connectivity;
 mod holes;
+mod proportion;
 mod report;
 mod sheets;
 mod structure;
@@ -13,7 +14,8 @@ use joinwright_core::catalog::Catalog;
 use joinwright_core::piece::Piece;
 
 /// Checks compiled pieces. Later checks measure parts, so they run only on pieces
-/// whose structure is sound.
+/// whose structure is sound, and the proportion warnings only on pieces with no
+/// errors.
 pub fn validate(pieces: &[Piece], catalog: &Catalog) -> Report {
     let mut issues = Vec::new();
     for piece in pieces {
@@ -26,6 +28,12 @@ pub fn validate(pieces: &[Piece], catalog: &Catalog) -> Report {
         connectivity::check(piece, &mut issues);
         collisions::check(piece, &mut issues);
         holes::check(piece, &catalog.rules, &mut issues);
+        if issues[before..]
+            .iter()
+            .all(|issue| issue.severity != Severity::Error)
+        {
+            proportion::check(piece, catalog, &mut issues);
+        }
     }
     Report { issues }
 }

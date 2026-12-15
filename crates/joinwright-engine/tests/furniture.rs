@@ -37,6 +37,12 @@ fn chest(extra: Value) -> Value {
 }
 
 fn add(engine: &mut Engine, name: &str, template: Value) {
+    add_warned(engine, name, template, &[]);
+}
+
+/// Like `add`, but the design must draw exactly the warnings `expected`, by code. The
+/// engine returns the warnings of the whole project, so only this piece's count.
+fn add_warned(engine: &mut Engine, name: &str, template: Value, expected: &[&str]) {
     let template: Template = serde_json::from_value(template).unwrap();
     let applied = engine
         .apply(Command::AddPiece {
@@ -44,11 +50,13 @@ fn add(engine: &mut Engine, name: &str, template: Value) {
             template,
         })
         .unwrap_or_else(|e| panic!("{name} was refused: {e}"));
-    assert!(
-        applied.warnings.is_empty(),
-        "{name}: {:?}",
-        applied.warnings
-    );
+    let codes: Vec<Value> = applied
+        .warnings
+        .iter()
+        .filter(|w| w.piece == name)
+        .map(|w| serde_json::to_value(w.code).unwrap())
+        .collect();
+    assert_eq!(codes, expected.to_vec(), "{name}: {:?}", applied.warnings);
 }
 
 #[test]
@@ -140,7 +148,7 @@ fn doors_pass_every_check() {
             ]))
         })),
     );
-    add(
+    add_warned(
         &mut engine,
         "Chest with a door",
         chest(json!({
@@ -153,6 +161,7 @@ fn doors_pass_every_check() {
                 "sections": [left]
             }
         })),
+        &["DOOR_TOO_WIDE"],
     );
     add(
         &mut engine,
@@ -221,10 +230,11 @@ fn drawers_pass_every_check() {
             }
         })),
     );
-    add(
+    add_warned(
         &mut engine,
         "Wide chest",
         chest(json!({ "width": "1200", "fronts": doors(json!([drawer, drawer])) })),
+        &["DRAWER_TOO_WIDE", "DRAWER_TOO_WIDE"],
     );
 }
 
@@ -277,4 +287,34 @@ fn handles_pass_every_check() {
             "sections": [drawer, drawer, drawer, drawer]
         } })),
     );
+}
+
+#[test]
+fn proportion_warnings_keep_the_design() {
+    let mut engine = Engine::new(Catalog::builtin());
+    let template: Template = serde_json::from_value(kitchen(json!({
+        "width": "1000",
+        "fixed_shelves": ["450"],
+        "fronts": { "sections": [{ "type": "door", "doors": { "hinged": "left" } }] }
+    })))
+    .unwrap();
+    let applied = engine
+        .apply(Command::AddPiece {
+            name: "Wide unit".to_string(),
+            template,
+        })
+        .expect("warnings don't refuse a design");
+    let codes: Vec<String> = applied
+        .warnings
+        .iter()
+        .map(|w| {
+            serde_json::to_value(w.code)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(codes, vec!["SHELF_SAG", "DOOR_TOO_WIDE"]);
+    assert!(applied.added.is_some());
 }
