@@ -45,7 +45,7 @@ fn json_keeps_the_template_inline_with_the_piece() {
     let json: serde_json::Value =
         serde_json::from_str(&project_with_one_bookcase().to_json()).unwrap();
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
-    assert_eq!(json["catalog_version"], "2026.11.0");
+    assert_eq!(json["catalog_version"], "2026.12.0");
     assert_eq!(json["pieces"][0]["name"], "Bookcase");
     assert_eq!(json["pieces"][0]["template"], "carcass");
     assert_eq!(json["pieces"][0]["height"], "2000");
@@ -165,4 +165,12 @@ fn rejects_schema_version_zero() {
         Project::from_json(json),
         Err(ProjectError::InvalidSchema { found: 0 })
     ));
+}
+
+#[test]
+fn resolves_a_project_made_with_a_compatible_catalog() {
+    let mut project = project_with_one_bookcase();
+    project.catalog_version = "2026.11.0".to_string();
+    let pieces = project.resolve(&Catalog::builtin()).unwrap();
+    assert_eq!(pieces[0].parts.len(), 6);
 }

@@ -209,3 +209,17 @@ async fn the_output_tools_are_described() {
     );
     h.stop().await;
 }
+
+#[tokio::test]
+async fn a_project_from_the_previous_catalog_imports_and_exports_with_the_new_one() {
+    let old = with_bookcase().await;
+    let mut exported = old.ok("export_project", json!({})).await;
+    old.stop().await;
+    exported["project"]["catalog_version"] = json!("2026.11.0");
+
+    let new = common::start().await;
+    new.ok("import_project", exported).await;
+    let again = new.ok("export_project", json!({})).await;
+    assert_eq!(again["project"]["catalog_version"], "2026.12.0");
+    new.stop().await;
+}

@@ -52,7 +52,7 @@ async fn the_design_view_shows_every_part() {
     .await;
     let design = h.ok("get_design", json!({})).await;
     assert_eq!(design["revision"], 1);
-    assert_eq!(design["catalog_version"], "2026.11.0");
+    assert_eq!(design["catalog_version"], "2026.12.0");
     let piece = &design["pieces"][0];
     assert_eq!(piece["id"], 0);
     assert_eq!(piece["name"], "Bookcase");

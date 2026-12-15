@@ -61,11 +61,11 @@ Built-in catalog values used below: board 18 mm, `front_gap` 3, `system32_front_
 
 **Files:** `crates/joinwright-core/catalog/builtin.json`, `src/hardware.rs`, `src/catalog.rs`, `src/project.rs`, `crates/joinwright-engine/src/lib.rs`, tests in `crates/joinwright-core/tests/` and the engine.
 
-- [ ] **Step 1: Tests.** Write failing tests that:
+- [x] **Step 1: Tests.** Write failing tests that:
   1. `Catalog::builtin()` has version `2026.12.0`, lists `2026.11.0` in `compatible_versions`, and contains every entry below with the right kind.
   2. A project whose `catalog_version` is `2026.11.0` loads into the engine (`load` / `import_project`), and exporting it gives `2026.12.0`. A project with `1999.1.0` is still refused with `CATALOG_MISMATCH`.
   3. `validate()` refuses: a `hinge_counts` table that is empty, not strictly rising in `up_to`, or with a count below 2; `drawer_grading_percent` below 100; a rule that names a missing material or hardware or one of the wrong kind (`drawer_box_material` must be a material, `drawer_bottom_material` a material, `drawer_box_screw` a confirmat, `drawer_front_screw` a screw); a runner whose holes lie beyond its length or are not rising; a hinge whose `cup_depth` plus `min_material_behind_hole` exceeds `min_door_thickness`; a handle with zero `centers`.
-- [ ] **Step 2: Implement.**
+- [x] **Step 2: Implement.**
   - `hardware.rs`, each spec `deny_unknown_fields`, each new `HardwareKind` variant with its `name()` (`hinge`, `runner`, `handle`, `leg`):
     - `HingeSpec { cup_diameter, cup_depth, cup_edge_distance, plate_setback, plate_hole_spacing, plate_hole_diameter, plate_hole_depth, min_door_thickness }`
     - `RunnerSpec { length, side_clearance, carcass_holes: Vec<Length>, box_holes: Vec<Length>, hole_height, carcass_hole_diameter, carcass_hole_depth, box_hole_diameter, box_hole_depth, min_box_height }`. Hole positions are measured from the front end of the runner; `hole_height` is above the underside of the box.
@@ -81,7 +81,7 @@ Built-in catalog values used below: board 18 mm, `front_gap` 3, `system32_front_
     - handles `handle-bar-96`, `handle-bar-128`, `handle-bar-160` (hole 5, length centers + 32, projection 30);
     - leg `leg-adjustable-100` (height 100, foot 30, square 40, pilot 3, depth 10).
   - Check `confirmat-7x50` accepts a 16 mm board (it does: 16 to 19).
-- [ ] **Step 3:** Gates, then commit "Add fronts, drawers and legs to the catalog".
+- [x] **Step 3:** Gates, then commit "Add fronts, drawers and legs to the catalog".
 
 ### Task 2: Ready the engine for parts that are not the box
 

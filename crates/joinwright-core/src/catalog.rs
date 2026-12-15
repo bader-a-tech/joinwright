@@ -31,12 +31,72 @@ pub struct Rules {
     /// Gap between an adjustable shelf end and each side.
     pub shelf_clearance: Length,
     pub max_connector_spacing: Length,
+    /// Gap between two fronts. Each front stops half of it short of the carcass's
+    /// outer edges, so neighbouring cabinets show the same gap.
+    pub front_gap: Length,
+    /// Distance from each end of a door to the middle of its end hinges.
+    pub hinge_end_distance: Length,
+    /// How many hinges a door needs, by door height, rising.
+    pub hinge_counts: Vec<HingeCount>,
+    /// Board for drawer box sides, fronts and backs.
+    pub drawer_box_material: MaterialId,
+    /// Thin board for drawer bottoms, held in grooves.
+    pub drawer_bottom_material: MaterialId,
+    /// Confirmat that joins a drawer box's sides to its front and back.
+    pub drawer_box_screw: HardwareId,
+    /// Screw that fixes a drawer front to its box from inside.
+    pub drawer_front_screw: HardwareId,
+    /// Gap between a drawer box and the panel below it.
+    pub drawer_box_bottom_clearance: Length,
+    /// How much lower a drawer box is than its front.
+    pub drawer_box_top_clearance: Length,
+    /// Room left behind a drawer runner, inside the carcass.
+    pub drawer_rear_clearance: Length,
+    /// Height of a drawer bottom's underside above the underside of its box.
+    pub drawer_bottom_setback: Length,
+    /// Each unsized drawer front is this percentage of the one above it.
+    pub drawer_grading_percent: u32,
+    /// Distance from a front's edge to the nearest handle hole.
+    pub handle_edge_distance: Length,
+    /// Drawer fronts up to this height have their handle centered top to bottom.
+    pub handle_center_up_to: Length,
+    /// Doors taller than this have their handle centered top to bottom.
+    pub tall_door_from: Length,
+    /// Default distance from the front of the carcass to the front of a plinth.
+    pub plinth_setback: Length,
+    pub min_plinth_height: Length,
+    /// Distance from the carcass's outer edges to the middle of a corner leg.
+    pub leg_inset: Length,
+    /// Carcasses wider than this get a leg under the middle of the front and back.
+    pub leg_middle_from: Length,
+    /// The narrowest or lowest front allowed.
+    pub min_front_size: Length,
+    /// The load a full shelf carries, in newtons per square meter, for sag estimates.
+    pub shelf_load_n_per_m2: u32,
+    /// A shelf may sag at most its span divided by this.
+    pub max_sag_ratio: u32,
+    /// The widest single door before a warning.
+    pub max_door_width: Length,
+    /// The widest drawer front before a warning.
+    pub max_drawer_width: Length,
+}
+
+/// One row of the hinge table: doors up to `up_to` high get `count` hinges.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HingeCount {
+    pub up_to: Length,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
     pub version: String,
+    /// Earlier catalog versions whose projects still build the same with this one,
+    /// because every entry they could use is unchanged.
+    #[serde(default)]
+    pub compatible_versions: Vec<String>,
     pub materials: Vec<Material>,
     pub edge_bands: Vec<EdgeBand>,
     pub hardware: Vec<Hardware>,
@@ -79,6 +139,12 @@ impl Catalog {
         self.hardware.iter().find(|h| &h.id == id)
     }
 
+    /// True when a project designed with catalog `version` builds with this catalog:
+    /// it is this catalog's version or one it lists as compatible.
+    pub fn accepts_version(&self, version: &str) -> bool {
+        self.version == version || self.compatible_versions.iter().any(|v| v == version)
+    }
+
     fn check_unique_ids(&self) -> Result<(), CatalogError> {
         unique("materials", self.materials.iter().map(|m| m.id.0.as_str()))?;
         unique(
@@ -119,6 +185,7 @@ impl Catalog {
                 "back_panel_clearance must be less than back_groove_depth".to_string(),
             ));
         }
+        self.validate_front_rules()?;
 
         for m in &self.materials {
             let id = require_id(&m.id.0)?;
@@ -207,10 +274,225 @@ impl Catalog {
                     require_positive(id, "length", s.length)?;
                     require_positive(id, "pilot_diameter", s.pilot_diameter)?;
                 }
+                HardwareKind::Hinge(s) => {
+                    for (name, value) in [
+                        ("cup_diameter", s.cup_diameter),
+                        ("cup_depth", s.cup_depth),
+                        ("plate_setback", s.plate_setback),
+                        ("plate_hole_spacing", s.plate_hole_spacing),
+                        ("plate_hole_diameter", s.plate_hole_diameter),
+                        ("plate_hole_depth", s.plate_hole_depth),
+                        ("min_door_thickness", s.min_door_thickness),
+                    ] {
+                        require_positive(id, name, value)?;
+                    }
+                    require_non_negative(id, "cup_edge_distance", s.cup_edge_distance)?;
+                    let needed = s.cup_depth + r.min_material_behind_hole;
+                    if needed > s.min_door_thickness {
+                        return Err(invalid(
+                            id,
+                            format!(
+                                "a cup {} mm deep needs a door at least {needed} mm thick to leave min_material_behind_hole {} behind it, but min_door_thickness is {}; raise min_door_thickness to {needed} or use a shallower cup",
+                                s.cup_depth, r.min_material_behind_hole, s.min_door_thickness
+                            ),
+                        ));
+                    }
+                }
+                HardwareKind::Runner(s) => {
+                    for (name, value) in [
+                        ("length", s.length),
+                        ("hole_height", s.hole_height),
+                        ("carcass_hole_diameter", s.carcass_hole_diameter),
+                        ("carcass_hole_depth", s.carcass_hole_depth),
+                        ("box_hole_diameter", s.box_hole_diameter),
+                        ("box_hole_depth", s.box_hole_depth),
+                        ("min_box_height", s.min_box_height),
+                    ] {
+                        require_positive(id, name, value)?;
+                    }
+                    require_non_negative(id, "side_clearance", s.side_clearance)?;
+                    require_holes(id, "carcass_holes", &s.carcass_holes, s.length)?;
+                    require_holes(id, "box_holes", &s.box_holes, s.length)?;
+                }
+                HardwareKind::Handle(s) => {
+                    for (name, value) in [
+                        ("centers", s.centers),
+                        ("hole_diameter", s.hole_diameter),
+                        ("length", s.length),
+                        ("projection", s.projection),
+                    ] {
+                        require_positive(id, name, value)?;
+                    }
+                }
+                HardwareKind::Leg(s) => {
+                    for (name, value) in [
+                        ("height", s.height),
+                        ("foot_diameter", s.foot_diameter),
+                        ("screw_square", s.screw_square),
+                        ("pilot_diameter", s.pilot_diameter),
+                        ("pilot_depth", s.pilot_depth),
+                    ] {
+                        require_positive(id, name, value)?;
+                    }
+                }
             }
         }
         Ok(())
     }
+
+    /// Checks the rules for fronts, drawers, handles, bases and proportions, and that
+    /// the entries they name exist and are of the right kind.
+    fn validate_front_rules(&self) -> Result<(), CatalogError> {
+        let r = &self.rules;
+        for (name, value) in [
+            ("hinge_end_distance", r.hinge_end_distance),
+            ("handle_center_up_to", r.handle_center_up_to),
+            ("tall_door_from", r.tall_door_from),
+            ("min_plinth_height", r.min_plinth_height),
+            ("leg_middle_from", r.leg_middle_from),
+            ("min_front_size", r.min_front_size),
+            ("max_door_width", r.max_door_width),
+            ("max_drawer_width", r.max_drawer_width),
+        ] {
+            require_positive("rules", name, value)?;
+        }
+        for (name, value) in [
+            ("front_gap", r.front_gap),
+            ("drawer_box_bottom_clearance", r.drawer_box_bottom_clearance),
+            ("drawer_box_top_clearance", r.drawer_box_top_clearance),
+            ("drawer_rear_clearance", r.drawer_rear_clearance),
+            ("drawer_bottom_setback", r.drawer_bottom_setback),
+            ("handle_edge_distance", r.handle_edge_distance),
+            ("plinth_setback", r.plinth_setback),
+            ("leg_inset", r.leg_inset),
+        ] {
+            require_non_negative("rules", name, value)?;
+        }
+
+        let Some(first) = r.hinge_counts.first() else {
+            return Err(invalid(
+                "rules",
+                "hinge_counts is empty; give at least one row, such as up_to 900 with count 2"
+                    .to_string(),
+            ));
+        };
+        require_positive("rules", "hinge_counts up_to", first.up_to)?;
+        for pair in r.hinge_counts.windows(2) {
+            if pair[1].up_to <= pair[0].up_to {
+                return Err(invalid(
+                    "rules",
+                    format!(
+                        "hinge_counts must rise in up_to, but {} follows {}; sort the rows by door height",
+                        pair[1].up_to, pair[0].up_to
+                    ),
+                ));
+            }
+            require_positive("rules", "hinge_counts up_to", pair[1].up_to)?;
+        }
+        if let Some(row) = r.hinge_counts.iter().find(|row| row.count < 2) {
+            return Err(invalid(
+                "rules",
+                format!(
+                    "hinge_counts gives {} hinge for doors up to {} mm; every door needs at least 2",
+                    row.count, row.up_to
+                ),
+            ));
+        }
+
+        if r.drawer_grading_percent < 100 {
+            return Err(invalid(
+                "rules",
+                format!(
+                    "drawer_grading_percent is {}, which makes lower drawers smaller; use 100 or more",
+                    r.drawer_grading_percent
+                ),
+            ));
+        }
+        if r.max_sag_ratio == 0 {
+            return Err(invalid(
+                "rules",
+                "max_sag_ratio must be greater than 0, such as 200".to_string(),
+            ));
+        }
+
+        for (name, id) in [
+            ("drawer_box_material", &r.drawer_box_material),
+            ("drawer_bottom_material", &r.drawer_bottom_material),
+        ] {
+            if self.material(id).is_none() {
+                return Err(invalid(
+                    "rules",
+                    format!(
+                        "{name} {:?} is not a material in the catalog; name one of its materials",
+                        id.0
+                    ),
+                ));
+            }
+        }
+        for (name, id, expected) in [
+            ("drawer_box_screw", &r.drawer_box_screw, "confirmat"),
+            ("drawer_front_screw", &r.drawer_front_screw, "screw"),
+        ] {
+            match self.hardware(id) {
+                None => {
+                    return Err(invalid(
+                        "rules",
+                        format!(
+                            "{name} {:?} is not hardware in the catalog; name a {expected} from it",
+                            id.0
+                        ),
+                    ));
+                }
+                Some(h) if h.kind.name() != expected => {
+                    return Err(invalid(
+                        "rules",
+                        format!(
+                            "{name} {:?} is a {}, but it must be a {expected}",
+                            id.0,
+                            h.kind.name()
+                        ),
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Checks a runner's hole positions: at least one, rising, none past the runner's end.
+fn require_holes(
+    id: &str,
+    name: &str,
+    holes: &[Length],
+    length: Length,
+) -> Result<(), CatalogError> {
+    if holes.is_empty() {
+        return Err(invalid(
+            id,
+            format!("{name} is empty; give at least one hole"),
+        ));
+    }
+    for &hole in holes {
+        if hole < Length::ZERO || hole > length {
+            return Err(invalid(
+                id,
+                format!(
+                    "{name} has a hole at {hole} mm, outside the runner, which is {length} mm long; holes lie between 0 and {length}"
+                ),
+            ));
+        }
+    }
+    if let Some(pair) = holes.windows(2).find(|pair| pair[1] <= pair[0]) {
+        return Err(invalid(
+            id,
+            format!(
+                "{name} must rise from the front, but {} follows {}; sort them",
+                pair[1], pair[0]
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn unique<'a>(
@@ -297,8 +579,8 @@ mod tests {
     #[test]
     fn builtin_catalog_loads() {
         let catalog = Catalog::builtin();
-        assert_eq!(catalog.version, "2026.11.0");
-        assert_eq!(catalog.materials.len(), 3);
+        assert_eq!(catalog.version, "2026.12.0");
+        assert_eq!(catalog.materials.len(), 4);
         assert_eq!(catalog.rules.system32_pitch, Length::mm(32));
     }
 

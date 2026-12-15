@@ -264,20 +264,23 @@ impl Engine {
     }
 
     /// Replaces the whole design with a loaded project and clears the history. Every
-    /// old part is reported removed and every new one added.
-    pub fn load(&mut self, project: Project) -> Result<Applied, Rejection> {
+    /// old part is reported removed and every new one added. A project made with a
+    /// catalog version this catalog lists as compatible is kept with this catalog's
+    /// version from then on.
+    pub fn load(&mut self, mut project: Project) -> Result<Applied, Rejection> {
         if project.schema_version == 0 || project.schema_version > SCHEMA_VERSION {
             return Err(Rejection::UnsupportedSchema {
                 found: project.schema_version,
                 supported: SCHEMA_VERSION,
             });
         }
-        if project.catalog_version != self.catalog.version {
+        if !self.catalog.accepts_version(&project.catalog_version) {
             return Err(Rejection::CatalogMismatch {
                 project: project.catalog_version,
                 loaded: self.catalog.version.clone(),
             });
         }
+        project.catalog_version = self.catalog.version.clone();
         check_project(&project)?;
         let (pieces, report) = evaluate(&project, &self.catalog)?;
         self.next_id = project

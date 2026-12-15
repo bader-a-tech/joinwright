@@ -21,7 +21,7 @@ async fn the_server_introduces_itself() {
 async fn the_catalog_is_a_tool_and_a_resource() {
     let h = common::start().await;
     let catalog = h.ok("get_catalog", serde_json::json!({})).await;
-    assert_eq!(catalog["version"], "2026.11.0");
+    assert_eq!(catalog["version"], "2026.12.0");
     assert!(
         catalog["materials"]
             .as_array()

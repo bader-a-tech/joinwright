@@ -65,6 +65,71 @@ pub struct ScrewSpec {
     pub pilot_diameter: Length,
 }
 
+/// A cup hinge: a cup sunk in the back face of a door and a mounting plate screwed to
+/// the inside face of the side it hangs from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HingeSpec {
+    pub cup_diameter: Length,
+    pub cup_depth: Length,
+    /// Distance from the door's hinged edge to the near edge of the cup.
+    pub cup_edge_distance: Length,
+    /// Distance from the front edge of the side to the line of the plate's holes.
+    pub plate_setback: Length,
+    /// Distance between the plate's two holes, along the side's height.
+    pub plate_hole_spacing: Length,
+    pub plate_hole_diameter: Length,
+    pub plate_hole_depth: Length,
+    /// The thinnest door the cup fits in.
+    pub min_door_thickness: Length,
+}
+
+/// A side mounted drawer runner. Hole positions are measured from the front end of the
+/// runner, and `hole_height` is above the underside of the drawer box.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunnerSpec {
+    pub length: Length,
+    /// The gap the runner takes between the box side and the carcass side.
+    pub side_clearance: Length,
+    /// Screw holes in the carcass side, rising from the front.
+    pub carcass_holes: Vec<Length>,
+    /// Screw holes in the box side, rising from the front.
+    pub box_holes: Vec<Length>,
+    pub hole_height: Length,
+    pub carcass_hole_diameter: Length,
+    pub carcass_hole_depth: Length,
+    pub box_hole_diameter: Length,
+    pub box_hole_depth: Length,
+    /// The lowest drawer box the runner fits.
+    pub min_box_height: Length,
+}
+
+/// A handle bolted through a front from behind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandleSpec {
+    /// Distance between the two bolt holes.
+    pub centers: Length,
+    pub hole_diameter: Length,
+    /// Overall length of the handle.
+    pub length: Length,
+    /// How far the handle stands in front of the front.
+    pub projection: Length,
+}
+
+/// A leg screwed under a carcass with four screws at the corners of a square
+/// `screw_square` wide, centered on the leg.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegSpec {
+    pub height: Length,
+    pub foot_diameter: Length,
+    pub screw_square: Length,
+    pub pilot_diameter: Length,
+    pub pilot_depth: Length,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HardwareKind {
@@ -73,6 +138,10 @@ pub enum HardwareKind {
     Confirmat(ConfirmatSpec),
     ShelfPin(ShelfPinSpec),
     Screw(ScrewSpec),
+    Hinge(HingeSpec),
+    Runner(RunnerSpec),
+    Handle(HandleSpec),
+    Leg(LegSpec),
 }
 
 impl HardwareKind {
@@ -84,6 +153,10 @@ impl HardwareKind {
             HardwareKind::Confirmat(_) => "confirmat",
             HardwareKind::ShelfPin(_) => "shelf_pin",
             HardwareKind::Screw(_) => "screw",
+            HardwareKind::Hinge(_) => "hinge",
+            HardwareKind::Runner(_) => "runner",
+            HardwareKind::Handle(_) => "handle",
+            HardwareKind::Leg(_) => "leg",
         }
     }
 }

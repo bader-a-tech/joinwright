@@ -730,3 +730,25 @@ fn the_largest_allowed_carcass_is_still_quick() {
     // check stopped comparing every pair.
     assert!(elapsed.as_secs_f64() < 3.0, "took {elapsed:?}");
 }
+
+#[test]
+fn a_project_from_the_previous_catalog_loads_and_saves_with_the_new_one() {
+    let mut old = with_bookcase().project().clone();
+    old.catalog_version = "2026.11.0".to_string();
+
+    let mut engine = Engine::new(Catalog::builtin());
+    engine.load(old).unwrap();
+    assert_eq!(engine.pieces().len(), 1);
+    assert_eq!(engine.project().catalog_version, "2026.12.0");
+    let saved: serde_json::Value = serde_json::from_str(&engine.project().to_json()).unwrap();
+    assert_eq!(saved["catalog_version"], "2026.12.0");
+
+    let mut other = engine.project().clone();
+    other.catalog_version = "1999.1.0".to_string();
+    match engine.load(other) {
+        Err(rejection @ Rejection::CatalogMismatch { .. }) => {
+            assert_eq!(rejection.code(), "CATALOG_MISMATCH");
+        }
+        other => panic!("expected a catalog mismatch, got {other:?}"),
+    }
+}

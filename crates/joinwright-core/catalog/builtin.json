@@ -1,5 +1,6 @@
 {
-  "version": "2026.11.0",
+  "version": "2026.12.0",
+  "compatible_versions": ["2026.11.0"],
   "materials": [
     {
       "id": "melamine-white-18", "name_key": "material-melamine-white-18", "kind": "chipboard",
@@ -15,6 +16,11 @@
       "id": "hdf-3", "name_key": "material-hdf-3", "kind": "hdf",
       "thickness": "3", "sheet_length": "2800", "sheet_width": "2070", "grain": "none",
       "elastic_modulus_mpa": 4000, "density_kg_m3": 850
+    },
+    {
+      "id": "melamine-white-16", "name_key": "material-melamine-white-16", "kind": "chipboard",
+      "thickness": "16", "sheet_length": "2800", "sheet_width": "2070", "grain": "none",
+      "elastic_modulus_mpa": 3000, "density_kg_m3": 650
     }
   ],
   "edge_bands": [
@@ -48,6 +54,62 @@
     {
       "id": "screw-4x30", "name_key": "hardware-screw-4x30", "kind": "screw",
       "diameter": "4", "length": "30", "pilot_diameter": "2.5"
+    },
+    {
+      "id": "screw-3.5x25", "name_key": "hardware-screw-3-5x25", "kind": "screw",
+      "diameter": "3.5", "length": "25", "pilot_diameter": "2"
+    },
+    {
+      "id": "hinge-110", "name_key": "hardware-hinge-110", "kind": "hinge",
+      "cup_diameter": "35", "cup_depth": "13", "cup_edge_distance": "4",
+      "plate_setback": "37", "plate_hole_spacing": "32", "plate_hole_diameter": "5", "plate_hole_depth": "12",
+      "min_door_thickness": "17"
+    },
+    {
+      "id": "runner-ball-300", "name_key": "hardware-runner-ball-300", "kind": "runner",
+      "length": "300", "side_clearance": "12.5", "carcass_holes": ["37", "261"], "box_holes": ["35", "227"],
+      "hole_height": "22.5", "carcass_hole_diameter": "3", "carcass_hole_depth": "10",
+      "box_hole_diameter": "2.5", "box_hole_depth": "10", "min_box_height": "60"
+    },
+    {
+      "id": "runner-ball-350", "name_key": "hardware-runner-ball-350", "kind": "runner",
+      "length": "350", "side_clearance": "12.5", "carcass_holes": ["37", "293"], "box_holes": ["35", "259"],
+      "hole_height": "22.5", "carcass_hole_diameter": "3", "carcass_hole_depth": "10",
+      "box_hole_diameter": "2.5", "box_hole_depth": "10", "min_box_height": "60"
+    },
+    {
+      "id": "runner-ball-400", "name_key": "hardware-runner-ball-400", "kind": "runner",
+      "length": "400", "side_clearance": "12.5", "carcass_holes": ["37", "261", "357"], "box_holes": ["35", "323"],
+      "hole_height": "22.5", "carcass_hole_diameter": "3", "carcass_hole_depth": "10",
+      "box_hole_diameter": "2.5", "box_hole_depth": "10", "min_box_height": "60"
+    },
+    {
+      "id": "runner-ball-450", "name_key": "hardware-runner-ball-450", "kind": "runner",
+      "length": "450", "side_clearance": "12.5", "carcass_holes": ["37", "293", "421"], "box_holes": ["35", "355"],
+      "hole_height": "22.5", "carcass_hole_diameter": "3", "carcass_hole_depth": "10",
+      "box_hole_diameter": "2.5", "box_hole_depth": "10", "min_box_height": "60"
+    },
+    {
+      "id": "runner-ball-500", "name_key": "hardware-runner-ball-500", "kind": "runner",
+      "length": "500", "side_clearance": "12.5", "carcass_holes": ["37", "261", "453"], "box_holes": ["35", "419"],
+      "hole_height": "22.5", "carcass_hole_diameter": "3", "carcass_hole_depth": "10",
+      "box_hole_diameter": "2.5", "box_hole_depth": "10", "min_box_height": "60"
+    },
+    {
+      "id": "handle-bar-96", "name_key": "hardware-handle-bar-96", "kind": "handle",
+      "centers": "96", "hole_diameter": "5", "length": "128", "projection": "30"
+    },
+    {
+      "id": "handle-bar-128", "name_key": "hardware-handle-bar-128", "kind": "handle",
+      "centers": "128", "hole_diameter": "5", "length": "160", "projection": "30"
+    },
+    {
+      "id": "handle-bar-160", "name_key": "hardware-handle-bar-160", "kind": "handle",
+      "centers": "160", "hole_diameter": "5", "length": "192", "projection": "30"
+    },
+    {
+      "id": "leg-adjustable-100", "name_key": "hardware-leg-adjustable-100", "kind": "leg",
+      "height": "100", "foot_diameter": "30", "screw_square": "40", "pilot_diameter": "3", "pilot_depth": "10"
     }
   ],
   "rules": {
@@ -61,6 +123,35 @@
     "back_groove_setback": "10",
     "back_panel_clearance": "1",
     "shelf_clearance": "1",
-    "max_connector_spacing": "300"
+    "max_connector_spacing": "300",
+    "front_gap": "3",
+    "hinge_end_distance": "100",
+    "hinge_counts": [
+      { "up_to": "900", "count": 2 },
+      { "up_to": "1600", "count": 3 },
+      { "up_to": "2000", "count": 4 },
+      { "up_to": "2600", "count": 5 }
+    ],
+    "drawer_box_material": "melamine-white-16",
+    "drawer_bottom_material": "hdf-3",
+    "drawer_box_screw": "confirmat-7x50",
+    "drawer_front_screw": "screw-3.5x25",
+    "drawer_box_bottom_clearance": "5",
+    "drawer_box_top_clearance": "30",
+    "drawer_rear_clearance": "10",
+    "drawer_bottom_setback": "10",
+    "drawer_grading_percent": 120,
+    "handle_edge_distance": "50",
+    "handle_center_up_to": "250",
+    "tall_door_from": "1200",
+    "plinth_setback": "50",
+    "min_plinth_height": "60",
+    "leg_inset": "50",
+    "leg_middle_from": "1000",
+    "min_front_size": "100",
+    "shelf_load_n_per_m2": 1000,
+    "max_sag_ratio": 200,
+    "max_door_width": "600",
+    "max_drawer_width": "1000"
   }
 }

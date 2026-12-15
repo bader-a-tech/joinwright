@@ -96,7 +96,7 @@ impl Project {
 
     /// Regenerates every piece from its template.
     pub fn resolve(&self, catalog: &Catalog) -> Result<Vec<Piece>, ProjectError> {
-        if self.catalog_version != catalog.version {
+        if !catalog.accepts_version(&self.catalog_version) {
             return Err(ProjectError::CatalogMismatch {
                 project: self.catalog_version.clone(),
                 loaded: catalog.version.clone(),
