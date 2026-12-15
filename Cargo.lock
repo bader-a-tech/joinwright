@@ -548,6 +548,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "joinwright-cad"
+version = "0.1.0"
+dependencies = [
+ "joinwright-core",
+ "joinwright-engine",
+ "joinwright-scene",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "joinwright-check"
 version = "0.1.0"
 dependencies = [

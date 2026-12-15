@@ -1,0 +1,23 @@
+[package]
+name = "joinwright-cad"
+description = "What an agent can do in FreeCAD, as a Rust trait, with an in-memory fake and the job queue to FreeCAD's main thread"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+joinwright-scene.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+joinwright-core.workspace = true
+joinwright-engine.workspace = true
+
+[lints]
+workspace = true

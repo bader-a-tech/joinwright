@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/joinwright-check", "crates/joinwright-core", "crates/joinwright-engine", "crates/joinwright-joinery", "crates/joinwright-mcp", "crates/joinwright-output", "crates/joinwright-scene", "crates/joinwright-freecad", "xtask"]
+members = ["crates/joinwright-cad", "crates/joinwright-check", "crates/joinwright-core", "crates/joinwright-engine", "crates/joinwright-joinery", "crates/joinwright-mcp", "crates/joinwright-output", "crates/joinwright-scene", "crates/joinwright-freecad", "xtask"]
 
 [workspace.package]
 version = "0.1.0"

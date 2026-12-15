@@ -32,14 +32,14 @@
 
 **Files:** `crates/joinwright-cad/` (new crate in the workspace).
 
-- [ ] **Step 1: Types.** In millimeters and degrees as `f64` (FreeCAD's own units; the furniture engine keeps `Length`):
+- [x] **Step 1: Types.** In millimeters and degrees as `f64` (FreeCAD's own units; the furniture engine keeps `Length`):
   - `Vector { x, y, z }`, `Rotation { axis: Vector, angle }`, `Placement { position, rotation }`, `BoundBox { min, max }`.
   - `ObjectInfo { name, label, type_id, parent: Option<String>, visible: bool, bounds: Option<BoundBox> }` and `ObjectDetail { info, placement: Option<Placement>, volume: Option<f64>, area: Option<f64>, properties: BTreeMap<String, PropertyValue> }`.
   - `PropertyValue` (tagged): `Number(f64)`, `Length(f64)`, `Angle(f64)`, `Integer(i64)`, `Text(String)`, `Bool(bool)`, `Vector(Vector)`, `Color([f64; 3])`, `Placement(Placement)`, `Other(String)` (read only, FreeCAD's text form).
   - `ShapeSpec` (tagged `kind`): `Box { length, width, height }`, `Cylinder { radius, height }`, `Sphere { radius }`, `Cone { radius1, radius2, height }`, `Torus { radius1, radius2 }`. `BooleanOp { Cut, Fuse, Common }`. `ExportFormat { Step, Iges, Stl, Obj, Brep }`. `ViewDirection { Isometric, Front, Back, Top, Bottom, Left, Right }`.
   - Every type derives `Serialize`, `Deserialize`, `JsonSchema`, with doc comments written for an AI reader.
   - `CadError { kind: CadErrorKind, message }` with kinds `NoDocument`, `NoObject`, `InvalidArgument`, `NotPossible`, `NoGui`, `Disabled`, `Failed`.
-- [ ] **Step 2: The trait.** Synchronous, called on FreeCAD's main thread:
+- [x] **Step 2: The trait.** Synchronous, called on FreeCAD's main thread:
   ```rust
   pub trait Cad {
       fn documents(&mut self) -> Result<Vec<DocumentInfo>, CadError>; // name, label, file, modified, objects
@@ -70,9 +70,9 @@
   }
   ```
   `Plane { Xy, Xz, Yz }`. `transaction` may be shaped differently if the borrow checker asks; keep one transaction per changing tool call.
-- [ ] **Step 3: `FakeCad`.** In memory: documents, objects with bounds from their specs and placements, booleans combining bounds (cut keeps the base's bounds), undo and redo as snapshots per transaction, `view_image` returning a tiny fixed PNG, `run_python` returning `Disabled`, and the furniture design stored per document with the scene's solids as objects. Tests cover each method's happy path and its main error.
-- [ ] **Step 4: Jobs.** `CadHandle` (cheap to clone, `Send + Sync`) with `async fn run<T: Send + 'static>(&self, job: impl FnOnce(&mut dyn CadRun) -> T + Send + 'static) -> Result<T, CadError>`, a bounded channel to a `JobQueue` owned by the main thread with `fn drain(&self, cad: &mut impl Cad, budget: Duration)` and `fn wait_and_drain(...)` for the headless loop. A job not picked up within 60 s fails with `Failed("FreeCAD is busy")`. `CadHandle::inline(FakeCad)` runs jobs at once for tests. If generics fight `dyn`, use an object safe sub trait for jobs; describe the shape you chose in the report.
-- [ ] **Step 5:** Gates, commit "Describe what an agent can do in FreeCAD".
+- [x] **Step 3: `FakeCad`.** In memory: documents, objects with bounds from their specs and placements, booleans combining bounds (cut keeps the base's bounds), undo and redo as snapshots per transaction, `view_image` returning a tiny fixed PNG, `run_python` returning `Disabled`, and the furniture design stored per document with the scene's solids as objects. Tests cover each method's happy path and its main error.
+- [x] **Step 4: Jobs.** `CadHandle` (cheap to clone, `Send + Sync`) with `async fn run<T: Send + 'static>(&self, job: impl FnOnce(&mut dyn CadRun) -> T + Send + 'static) -> Result<T, CadError>`, a bounded channel to a `JobQueue` owned by the main thread with `fn drain(&self, cad: &mut impl Cad, budget: Duration)` and `fn wait_and_drain(...)` for the headless loop. A job not picked up within 60 s fails with `Failed("FreeCAD is busy")`. `CadHandle::inline(FakeCad)` runs jobs at once for tests. If generics fight `dyn`, use an object safe sub trait for jobs; describe the shape you chose in the report.
+- [x] **Step 5:** Gates, commit "Describe what an agent can do in FreeCAD".
 
 ### Task 2: Furniture tools on a document
 
