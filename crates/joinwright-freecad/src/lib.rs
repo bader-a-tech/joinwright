@@ -15,10 +15,12 @@ use joinwright_core::units::Length;
 use joinwright_engine::{Command, Engine};
 use joinwright_scene::{Cut, Scene, build};
 use pyo3::prelude::*;
+#[cfg(feature = "check-hooks")]
 use std::sync::atomic::Ordering;
 
 /// Makes the next furniture redraw fail after `boards` boards, once. Only for `cargo
 /// xtask freecad-check`, which uses it to prove a failed redraw changes nothing.
+#[cfg(feature = "check-hooks")]
 #[pyfunction]
 fn _fail_next_draw(boards: usize) {
     draw::FAIL_AFTER_BOARDS.store(boards.max(1), Ordering::Release);
@@ -147,6 +149,7 @@ fn sample_pieces() -> Result<Vec<Piece>, String> {
 fn joinwright_freecad(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(server::install, module)?)?;
     module.add_function(wrap_pyfunction!(server::serve, module)?)?;
+    #[cfg(feature = "check-hooks")]
     module.add_function(wrap_pyfunction!(_fail_next_draw, module)?)?;
     module.add_function(wrap_pyfunction!(selftest, module)?)?;
     Ok(())

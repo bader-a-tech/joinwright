@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        Some("freecad-install") => freecad_dir(&args).and_then(|dir| install(&dir).map(|_| ())),
+        Some("freecad-install") => {
+            freecad_dir(&args).and_then(|dir| install(&dir, Hooks::Without).map(|_| ()))
+        }
         Some("freecad-check") => freecad_dir(&args).and_then(|dir| check(&dir)),
         _ => Err("usage: cargo xtask freecad-install|freecad-check --freecad DIR".to_string()),
     };
@@ -88,19 +90,29 @@ fn freecad_python(freecad: &Path) -> PathBuf {
     }
 }
 
-fn install(freecad: &Path) -> Result<PathBuf, String> {
+/// Whether the module gets the hooks only `freecad-check` uses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hooks {
+    Without,
+    /// `_fail_next_draw`, so the check can make a redraw fail on purpose.
+    ForTheCheck,
+}
+
+fn install(freecad: &Path, hooks: Hooks) -> Result<PathBuf, String> {
     let root = root();
     let mut build = Command::new(env!("CARGO"));
+    build.current_dir(&root).args([
+        "build",
+        "--release",
+        "-p",
+        "joinwright-freecad",
+        "-p",
+        "joinwright-mcp",
+    ]);
+    if hooks == Hooks::ForTheCheck {
+        build.args(["--features", "joinwright-freecad/check-hooks"]);
+    }
     build
-        .current_dir(&root)
-        .args([
-            "build",
-            "--release",
-            "-p",
-            "joinwright-freecad",
-            "-p",
-            "joinwright-mcp",
-        ])
         // PyO3 0.30 replaced the `extension-module` feature with this variable: build a
         // module Python loads, not a program that embeds Python.
         .env("PYO3_BUILD_EXTENSION_MODULE", "1");
@@ -190,6 +202,28 @@ impl Drop for Started {
     }
 }
 
+/// How long the whole scripted session may take. It takes a few seconds; this only
+/// stops a stuck FreeCAD from hanging the check.
+const SESSION_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// An empty folder for the check's files, removed however the check ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Scratch, String> {
+        let folder = std::env::temp_dir().join(format!("joinwright-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        Ok(Scratch(folder))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A port nothing listens on right now.
 fn free_port() -> Result<u16, String> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
@@ -197,16 +231,15 @@ fn free_port() -> Result<u16, String> {
 }
 
 fn check(freecad: &Path) -> Result<(), String> {
-    let target = install(freecad)?;
+    let target = install(freecad, Hooks::ForTheCheck)?;
     let exe = freecad.join("bin").join(if cfg!(windows) {
         "FreeCADCmd.exe"
     } else {
         "FreeCADCmd"
     });
     let port = free_port()?;
-    let scratch = std::env::temp_dir().join(format!("joinwright-check-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let scratch = Scratch::new()?;
+    let scratch = scratch.0.as_path();
     // The glue FreeCAD needs: put the add-on on the path, run the self test, then serve
     // agents. The path comes in through the environment, so no quoting in it can break
     // the line.
@@ -259,9 +292,17 @@ fn check(freecad: &Path) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let lines = runtime.block_on(session::run(&url, &expected, &scratch));
+    let lines = runtime
+        .block_on(async {
+            tokio::time::timeout(SESSION_TIMEOUT, session::run(&url, &expected, scratch)).await
+        })
+        .map_err(|_| {
+            format!(
+                "the session took more than {} minutes; FreeCAD may be stuck",
+                SESSION_TIMEOUT.as_secs() / 60
+            )
+        })?;
     drop(started);
-    let _ = std::fs::remove_dir_all(&scratch);
     for line in lines? {
         println!("{line}");
     }

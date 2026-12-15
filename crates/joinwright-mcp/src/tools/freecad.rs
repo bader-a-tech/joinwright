@@ -373,6 +373,16 @@ fn path(field: &str, value: &str) -> Result<(), CallToolResult> {
             format_args!("must be an absolute path on this computer, not {value:?}"),
         ));
     }
+    // Network shares (\\server\share) and device paths (\\?\, \\.\) reach beyond
+    // this computer's own folders, or past the checks Windows makes on paths.
+    if value.starts_with(r"\\") || value.starts_with("//") {
+        return Err(views::bad_field(
+            field,
+            format_args!(
+                "must be a path on this computer's own drives, not a network share or device path like {value:?}"
+            ),
+        ));
+    }
     Ok(())
 }
 
@@ -560,6 +570,12 @@ impl Bounded for SetPropertyArgs {
         name("document", &self.document)?;
         name("object", &self.object)?;
         name("property", &self.property)?;
+        if self.property == "JoinwrightProject" {
+            return Err(views::bad_field(
+                "property",
+                "is the furniture design, which only the furniture tools change, so it stays a design they can read; use add_carcass, update_carcass, rename_piece, remove_piece or import_project",
+            ));
+        }
         match &self.value {
             PropertyValue::Number(number) | PropertyValue::Angle(number) if !number.is_finite() => {
                 Err(views::bad_field("value", "must be a finite number"))

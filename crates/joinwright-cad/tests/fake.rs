@@ -655,3 +655,50 @@ fn two_documents_keep_their_own_designs() {
     assert_eq!(cad.furniture_design("Other").unwrap(), None);
     assert!(cad.objects("Other").unwrap().is_empty());
 }
+
+#[test]
+fn undo_leaves_the_users_own_edit_alone() {
+    let mut cad = FakeCad::new();
+    cad.new_document("D").unwrap();
+    cad.transaction("D", "box", |cad| cad.create_shape("D", &BOX, None, None))
+        .unwrap();
+    cad.user_change("D", "Move", "Mine").unwrap();
+    let error = cad.undo("D").expect_err("the user's step is theirs");
+    assert_eq!(error.kind, CadErrorKind::NotPossible);
+    assert!(error.message.contains("user's own edit"), "{error}");
+    assert!(error.message.contains("Move"), "{error}");
+    assert_eq!(cad.objects("D").unwrap().len(), 2);
+}
+
+#[test]
+fn our_steps_are_tagged_and_undo_and_redo_take_only_those() {
+    let mut cad = FakeCad::new();
+    cad.new_document("D").unwrap();
+    cad.user_change("D", "Move", "Mine").unwrap();
+    cad.transaction("D", "box", |cad| cad.create_shape("D", &BOX, None, None))
+        .unwrap();
+    cad.undo("D").unwrap();
+    assert_eq!(cad.objects("D").unwrap().len(), 1);
+    // Under ours is the user's step, which stays.
+    assert_eq!(kind(cad.undo("D")), CadErrorKind::NotPossible);
+    cad.redo("D").unwrap();
+    assert_eq!(cad.objects("D").unwrap().len(), 2);
+}
+
+#[test]
+fn nothing_changes_while_the_user_is_editing() {
+    let mut cad = FakeCad::new();
+    cad.new_document("D").unwrap();
+    cad.transaction("D", "box", |cad| cad.create_shape("D", &BOX, None, None))
+        .unwrap();
+    cad.user_editing("D", true).unwrap();
+    let error = cad
+        .transaction("D", "box", |cad| cad.create_shape("D", &BOX, None, None))
+        .expect_err("the user is editing");
+    assert_eq!(error.kind, CadErrorKind::UserEditing);
+    assert!(error.message.contains("finish or cancel"), "{error}");
+    assert_eq!(kind(cad.undo("D")), CadErrorKind::UserEditing);
+    assert_eq!(cad.objects("D").unwrap().len(), 1);
+    cad.user_editing("D", false).unwrap();
+    cad.undo("D").unwrap();
+}

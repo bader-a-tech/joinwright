@@ -738,3 +738,117 @@ async fn a_change_freecad_fails_to_keep_is_rolled_back_and_says_so() {
     assert!(object_names(&h).await.is_empty());
     h.stop().await;
 }
+
+#[tokio::test]
+async fn nothing_is_changed_while_the_user_is_editing() {
+    let mut fake = FakeCad::new();
+    fake.new_document(DOC).unwrap();
+    fake.user_editing(DOC, true).unwrap();
+    let h = common::start_on(CadHandle::inline(fake)).await;
+    for (tool, arguments) in [
+        ("create_shape", json!({ "document": DOC, "shape": a_box() })),
+        ("add_carcass", add("Bookcase")),
+        ("undo", json!({ "document": DOC })),
+    ] {
+        let (code, message) = refused(&h, tool, arguments).await;
+        assert_eq!(code, "USER_EDITING", "{tool}");
+        assert!(message.contains("finish or cancel"), "{tool}: {message}");
+    }
+    assert!(object_names(&h).await.is_empty());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_never_undoes_the_users_own_edit() {
+    let mut fake = FakeCad::new();
+    fake.new_document(DOC).unwrap();
+    fake.user_change(DOC, "Move", "Mine").unwrap();
+    let h = common::start_on(CadHandle::inline(fake)).await;
+    let (code, message) = refused(&h, "undo", json!({ "document": DOC })).await;
+    assert_eq!(code, "NOT_POSSIBLE");
+    assert!(message.contains("user's own edit"), "{message}");
+    assert_eq!(object_names(&h).await, ["Mine"]);
+    // The agent's own change on top of it undoes as usual.
+    make_box(&h, 0.0).await;
+    done(&h, "undo", json!({ "document": DOC })).await;
+    assert_eq!(object_names(&h).await, ["Mine"]);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn network_paths_are_refused() {
+    let h = common::start().await;
+    make_box(&h, 0.0).await;
+    for path in [
+        r"\\server\share\part.step",
+        r"\\?\C:\part.step",
+        r"\\.\C:\part.step",
+        "//server/share/part.step",
+    ] {
+        let (code, message) = refused(
+            &h,
+            "export",
+            json!({ "document": DOC, "format": "step", "path": path }),
+        )
+        .await;
+        assert_eq!(code, "INVALID_ARGUMENTS", "{path}");
+        assert!(message.contains("`path`"), "{path}: {message}");
+    }
+    let (code, _) = refused(
+        &h,
+        "save_document",
+        json!({ "document": DOC, "path": r"\\server\share\shop.FCStd" }),
+    )
+    .await;
+    assert_eq!(code, "INVALID_ARGUMENTS");
+    let (code, _) = refused(
+        &h,
+        "open_document",
+        json!({ "path": r"\\server\share\shop.FCStd" }),
+    )
+    .await;
+    assert_eq!(code, "INVALID_ARGUMENTS");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn the_furniture_design_is_changed_only_by_the_furniture_tools() {
+    let h = common::start().await;
+    h.ok("add_carcass", add("Bookcase")).await;
+    let root = done(&h, "list_objects", json!({ "document": DOC })).await["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["label"] == "Joinwright")
+        .map(|o| o["name"].as_str().unwrap().to_string())
+        .expect("the Joinwright group");
+    let (code, message) = refused(
+        &h,
+        "set_property",
+        json!({
+            "document": DOC, "object": root, "property": "JoinwrightProject",
+            "value": { "type": "text", "value": "{}" }
+        }),
+    )
+    .await;
+    assert_eq!(code, "INVALID_ARGUMENTS");
+    assert!(message.contains("furniture tools"), "{message}");
+    assert_eq!(h.design().await["pieces"][0]["name"], "Bookcase");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_saved_document_is_not_modified_and_closes_without_discarding() {
+    let h = common::start().await;
+    make_box(&h, 0.0).await;
+    let path = temp_path("saved.FCStd");
+    let saved = done(
+        &h,
+        "save_document",
+        json!({ "document": DOC, "path": path }),
+    )
+    .await;
+    assert_eq!(saved["modified"], false, "{saved}");
+    done(&h, "close_document", json!({ "document": DOC })).await;
+    h.stop().await;
+}

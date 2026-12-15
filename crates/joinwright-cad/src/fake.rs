@@ -9,7 +9,7 @@
 use crate::{
     BooleanOp, BoundBox, Cad, CadError, CadErrorKind, DocumentInfo, DrawReport, ExportFormat,
     ExportInfo, Measurement, ObjectDetail, ObjectInfo, Placement, Plane, PropertyValue, ShapeSpec,
-    Vector, ViewDirection,
+    Vector, ViewDirection, ours,
 };
 use joinwright_scene::Scene;
 use std::collections::BTreeMap;
@@ -49,10 +49,19 @@ struct Document {
     file: Option<String>,
     modified: bool,
     objects: Vec<Object>,
-    undo: Vec<Vec<Object>>,
-    redo: Vec<Vec<Object>>,
-    /// The objects as they were when the open transaction began.
-    transaction: Option<Vec<Object>>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    /// The objects as they were when the open transaction began, and its title.
+    transaction: Option<Step>,
+    /// The user is in the middle of an edit, such as a task dialog.
+    editing: bool,
+}
+
+/// An undo or redo step: what it is called and the objects it brings back.
+#[derive(Debug, Clone)]
+struct Step {
+    title: String,
+    objects: Vec<Object>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,6 +143,41 @@ impl FakeCad {
         self
     }
 
+    /// The user starts (`true`) or ends an edit in `doc`, such as a task dialog, during
+    /// which FreeCAD must not be changed.
+    pub fn user_editing(&mut self, doc: &str, editing: bool) -> Result<(), CadError> {
+        self.doc(doc)?.editing = editing;
+        Ok(())
+    }
+
+    /// The user makes a change of their own in `doc`, an undo step called `title`: a
+    /// box called `name`.
+    pub fn user_change(&mut self, doc: &str, title: &str, name: &str) -> Result<(), CadError> {
+        let document = self.doc(doc)?;
+        let before = document.objects.clone();
+        document.objects.push(Object {
+            name: name.to_string(),
+            label: name.to_string(),
+            type_id: "Part::Box",
+            parent: None,
+            visible: true,
+            shape: Shape::Primitive(ShapeSpec::Box {
+                length: 10.0,
+                width: 10.0,
+                height: 10.0,
+            }),
+            placement: Placement::default(),
+            role: Role::User,
+        });
+        document.undo.push(Step {
+            title: title.to_string(),
+            objects: before,
+        });
+        document.redo.clear();
+        document.modified = true;
+        Ok(())
+    }
+
     fn doc(&mut self, name: &str) -> Result<&mut Document, CadError> {
         self.documents
             .iter_mut()
@@ -164,6 +208,7 @@ impl FakeCad {
             undo: Vec::new(),
             redo: Vec::new(),
             transaction: None,
+            editing: false,
         });
         info(self.documents.last().expect("just added"))
     }
@@ -756,14 +801,20 @@ impl Cad for FakeCad {
         Ok(self.doc(doc)?.object(name)?.detail())
     }
 
-    fn open_transaction(&mut self, doc: &str, _title: &str) -> Result<(), CadError> {
+    fn open_transaction(&mut self, doc: &str, title: &str) -> Result<(), CadError> {
         let document = self.doc(doc)?;
         if document.transaction.is_some() {
             return Err(CadError::failed(format!(
                 "document {doc:?} already has a transaction open"
             )));
         }
-        document.transaction = Some(document.objects.clone());
+        if document.editing {
+            return Err(CadError::user_editing(doc));
+        }
+        document.transaction = Some(Step {
+            title: title.to_string(),
+            objects: document.objects.clone(),
+        });
         Ok(())
     }
 
@@ -778,7 +829,7 @@ impl Cad for FakeCad {
         let before = document.transaction.take().ok_or_else(|| {
             CadError::failed(format!("document {doc:?} has no transaction to commit"))
         })?;
-        if before != document.objects {
+        if before.objects != document.objects {
             document.undo.push(before);
             document.redo.clear();
             document.modified = true;
@@ -798,7 +849,7 @@ impl Cad for FakeCad {
                 "FreeCAD couldn't abort the transaction in document {doc:?}"
             )));
         }
-        document.objects = before;
+        document.objects = before.objects;
         Ok(())
     }
 
@@ -1242,25 +1293,33 @@ fn no_property(object: &str, property: &str) -> CadError {
 
 /// One undo (`back`) or redo step.
 fn step(doc: &mut Document, back: bool) -> Result<(), CadError> {
+    let verb = if back { "undo" } else { "redo" };
+    if doc.editing {
+        return Err(CadError::user_editing(&doc.name));
+    }
     if doc.transaction.is_some() {
         return Err(CadError::not_possible(format!(
             "document {:?} is in the middle of a change",
             doc.name
         )));
     }
+    let name = doc.name.clone();
     let (from, to) = if back {
         (&mut doc.undo, &mut doc.redo)
     } else {
         (&mut doc.redo, &mut doc.undo)
     };
-    let objects = from.pop().ok_or_else(|| {
-        CadError::not_possible(format!(
-            "there is nothing to {} in document {:?}",
-            if back { "undo" } else { "redo" },
-            doc.name
-        ))
+    let top = from.last().ok_or_else(|| {
+        CadError::not_possible(format!("there is nothing to {verb} in document {name:?}"))
     })?;
-    to.push(std::mem::replace(&mut doc.objects, objects));
+    if !ours(&top.title) {
+        return Err(CadError::not_ours(&name, verb, &top.title));
+    }
+    let step = from.pop().expect("there is a top step");
+    to.push(Step {
+        title: step.title,
+        objects: std::mem::replace(&mut doc.objects, step.objects),
+    });
     doc.modified = true;
     Ok(())
 }

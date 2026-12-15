@@ -8,18 +8,20 @@ use crate::draw;
 use joinwright_cad::{
     BooleanOp, BoundBox, Cad, CadError, CadErrorKind, DocumentInfo, DrawReport, ExportFormat,
     ExportInfo, Measurement, ObjectDetail, ObjectInfo, Placement, Plane, PropertyValue, Rotation,
-    ShapeSpec, Vector, ViewDirection,
+    ShapeSpec, Vector, ViewDirection, ours,
 };
 use joinwright_scene::Scene;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 /// The property on the Joinwright group that holds the furniture design.
 const DESIGN_PROPERTY: &str = "JoinwrightProject";
 /// The name and label of that group.
 const ROOT: &str = "Joinwright";
+/// Marks a hidden object I made only as part of another one.
+const HELPER_PROPERTY: &str = "JoinwrightHelper";
 
 /// FreeCAD itself, reached through its Python API.
 pub struct FreeCad {
@@ -29,8 +31,9 @@ pub struct FreeCad {
     /// Documents changed since they were opened, made or saved. FreeCAD's window keeps
     /// this for each document, but headless FreeCAD doesn't, so I keep it too.
     changed: HashSet<String>,
-    /// Documents with a transaction I opened and haven't ended.
-    open: HashSet<String>,
+    /// Documents with a transaction I opened and haven't ended, each with the objects
+    /// that were already invalid when it began. A change may not break any other.
+    open: HashMap<String, BTreeSet<String>>,
 }
 
 impl FreeCad {
@@ -38,27 +41,23 @@ impl FreeCad {
         FreeCad {
             allow_python,
             changed: HashSet::new(),
-            open: HashSet::new(),
+            open: HashMap::new(),
         }
     }
 
-    /// The document `name`, which must be open, with undo turned on. FreeCAD can't roll
-    /// a transaction back without its undo, so a document the user opened with undo
-    /// off gets it turned on the first time I touch it.
+    /// The document `name`, which must be open. Reading it changes nothing in it.
     fn document<'py>(&self, py: Python<'py>, name: &str) -> Result<Bound<'py, PyAny>, CadError> {
         let documents = app(py)?.call_method0("listDocuments").or_fail()?;
-        let doc = documents
+        documents
             .get_item(name)
-            .map_err(|_| CadError::no_document(name))?;
-        undo_on(&doc)?;
-        Ok(doc)
+            .map_err(|_| CadError::no_document(name))
     }
 
     /// The document `name`, for a change: it must have a transaction open, so the
     /// change is one undo step.
     fn changing<'py>(&self, py: Python<'py>, name: &str) -> Result<Bound<'py, PyAny>, CadError> {
         let doc = self.document(py, name)?;
-        if !self.open.contains(name) {
+        if !self.open.contains_key(name) {
             return Err(CadError::failed(format!(
                 "document {name:?} was changed outside a transaction; this is a bug in the tool"
             )));
@@ -123,7 +122,82 @@ fn gui_document<'py>(py: Python<'py>, name: &str) -> Option<Bound<'py, PyAny>> {
     (!doc.is_none()).then_some(doc)
 }
 
-/// Turns undo on for `doc` if it is off.
+/// Whether the user is in the middle of an edit in `doc`: a change of theirs still open
+/// as a transaction, or a task dialog open in FreeCAD's window. A change of mine then
+/// would be mixed into theirs, and their Cancel would take mine back too.
+fn user_editing(py: Python<'_>, doc: &Bound<'_, PyAny>) -> Result<bool, CadError> {
+    if doc.hasattr("HasPendingTransaction").or_fail()?
+        && doc
+            .getattr("HasPendingTransaction")
+            .or_fail()?
+            .is_truthy()
+            .or_fail()?
+    {
+        return Ok(true);
+    }
+    if !gui_up(py) {
+        return Ok(false);
+    }
+    py.import("FreeCADGui")
+        .and_then(|gui| gui.getattr("Control"))
+        .and_then(|control| control.call_method0("activeDialog"))
+        .and_then(|dialog| dialog.is_truthy())
+        .or_fail()
+}
+
+/// The names of the objects in `doc` FreeCAD marks invalid, such as a fillet whose
+/// edges no longer exist.
+fn invalid_objects(doc: &Bound<'_, PyAny>) -> Result<BTreeSet<String>, CadError> {
+    let mut invalid = BTreeSet::new();
+    for object in doc.getattr("Objects").or_fail()?.try_iter().or_fail()? {
+        let object = object.or_fail()?;
+        let valid: bool = object
+            .call_method0("isValid")
+            .or_fail()?
+            .extract()
+            .or_fail()?;
+        if !valid {
+            invalid.insert(name_of(&object)?);
+        }
+    }
+    Ok(invalid)
+}
+
+/// Refuses if objects in `doc` are invalid now that weren't in `before`: a change that
+/// broke something else, such as a box made too small for the fillet on it.
+fn nothing_newly_broken(doc: &Bound<'_, PyAny>, before: &BTreeSet<String>) -> Result<(), CadError> {
+    doc.call_method0("recompute").or_fail()?;
+    let broken: Vec<String> = invalid_objects(doc)?
+        .difference(before)
+        .map(|name| {
+            let object = doc.call_method1("getObject", (name,)).ok();
+            let label = object
+                .as_ref()
+                .and_then(|o| o.getattr("Label").ok()?.extract::<String>().ok())
+                .unwrap_or_default();
+            let why = object
+                .and_then(|o| {
+                    o.call_method0("getStatusString")
+                        .ok()?
+                        .extract::<String>()
+                        .ok()
+                })
+                .unwrap_or_default();
+            format!("{name} ({label}: {why})")
+        })
+        .collect();
+    if broken.is_empty() {
+        return Ok(());
+    }
+    Err(CadError::not_possible(format!(
+        "this would leave {} failing to compute in FreeCAD",
+        broken.join(", ")
+    )))
+}
+
+/// Turns undo on for `doc` if it is off. FreeCAD can't roll a transaction back without
+/// its undo, so a document the user opened with undo off gets it on the first time I
+/// change it.
 fn undo_on(doc: &Bound<'_, PyAny>) -> Result<(), CadError> {
     let mode: i64 = doc.getattr("UndoMode").or_fail()?.extract().or_fail()?;
     if mode != 1 {
@@ -291,9 +365,10 @@ impl Kind {
             | "App::PropertyPrecision"
             | "App::PropertyDistance"
             | "App::PropertyQuantity"
-            | "App::PropertyQuantityConstraint"
-            | "App::PropertyPercent" => Kind::Number,
-            "App::PropertyInteger" | "App::PropertyIntegerConstraint" => Kind::Integer,
+            | "App::PropertyQuantityConstraint" => Kind::Number,
+            "App::PropertyInteger" | "App::PropertyIntegerConstraint" | "App::PropertyPercent" => {
+                Kind::Integer
+            }
             "App::PropertyString" | "App::PropertyEnumeration" | "App::PropertyFont" => Kind::Text,
             "App::PropertyBool" => Kind::Bool,
             "App::PropertyVector"
@@ -464,14 +539,109 @@ fn hide(object: &Bound<'_, PyAny>) -> Result<(), CadError> {
     object.setattr("Visibility", false).or_fail()
 }
 
-fn check_absolute(path: &str) -> Result<(), CadError> {
-    if Path::new(path).is_absolute() {
-        Ok(())
-    } else {
-        Err(CadError::invalid(format!(
-            "{path:?} is not an absolute path"
-        )))
+/// The names of the objects `object` is made from, if it is a kind that hides what it is
+/// made from: a boolean, a fillet or chamfer, or an extrusion.
+fn inputs_of(object: &Bound<'_, PyAny>) -> Result<Vec<String>, CadError> {
+    let type_id: String = object.getattr("TypeId").or_fail()?.extract().or_fail()?;
+    let properties: &[&str] = match type_id.as_str() {
+        "Part::Cut" => &["Base", "Tool"],
+        "Part::MultiFuse" | "Part::MultiCommon" => &["Shapes"],
+        "Part::Fillet" | "Part::Chamfer" | "Part::Extrusion" => &["Base"],
+        _ => &[],
+    };
+    let mut names = Vec::new();
+    for property in properties {
+        let value = object.getattr(*property).or_fail()?;
+        if value.is_none() {
+            continue;
+        }
+        if value.is_instance_of::<pyo3::types::PyList>()
+            || value.is_instance_of::<pyo3::types::PyTuple>()
+        {
+            for input in value.try_iter().or_fail()? {
+                names.push(name_of(&input.or_fail()?)?);
+            }
+        } else {
+            names.push(name_of(&value)?);
+        }
     }
+    Ok(names)
+}
+
+/// After objects were deleted, deals with what they were made from (`inputs`): a hidden
+/// helper I made goes too, with what it was made from in turn; anything else nothing
+/// uses any more is shown again, as before it went into the deleted object.
+fn tidy_up(doc: &Bound<'_, PyAny>, mut inputs: Vec<String>) -> Result<(), CadError> {
+    while let Some(name) = inputs.pop() {
+        let input = doc.call_method1("getObject", (&name,)).or_fail()?;
+        if input.is_none() {
+            continue;
+        }
+        // Groups hold objects without using their shapes, so they don't count.
+        let mut used = false;
+        for user in input.getattr("InList").or_fail()?.try_iter().or_fail()? {
+            if !user.or_fail()?.hasattr("Group").or_fail()? {
+                used = true;
+            }
+        }
+        if used {
+            continue;
+        }
+        if input.hasattr(HELPER_PROPERTY).or_fail()? {
+            inputs.extend(inputs_of(&input)?);
+            doc.call_method1("removeObject", (&name,)).or_fail()?;
+        } else {
+            input.setattr("Visibility", true).or_fail()?;
+        }
+    }
+    Ok(())
+}
+
+/// Marks `object` as a hidden helper I made for another object, such as the face an
+/// extrusion is made from, so it goes when that object is deleted.
+fn mark_helper(object: &Bound<'_, PyAny>) -> Result<(), CadError> {
+    object
+        .call_method1(
+            "addProperty",
+            (
+                "App::PropertyBool",
+                HELPER_PROPERTY,
+                "Joinwright",
+                "Made by Joinwright as part of another object, and deleted with it",
+            ),
+        )
+        .or_fail()?;
+    object.setattr(HELPER_PROPERTY, true).or_fail()
+}
+
+fn check_absolute(path: &str) -> Result<(), CadError> {
+    if !Path::new(path).is_absolute() {
+        return Err(CadError::invalid(format!(
+            "{path:?} is not an absolute path"
+        )));
+    }
+    // Network shares (\\server\share) and device paths (\\?\, \\.\) reach beyond this
+    // computer's own folders, or past the checks Windows makes on paths.
+    if path.starts_with(r"\\") || path.starts_with("//") {
+        return Err(CadError::invalid(format!(
+            "{path:?} is a network share or device path; give a path on this computer's own drives"
+        )));
+    }
+    Ok(())
+}
+
+/// A file beside `path`, with its extension so exporters still know the format, for
+/// writing in full before it replaces `path`.
+fn beside(path: &Path) -> std::path::PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|time| time.as_nanos())
+        .unwrap_or(0);
+    path.with_file_name(format!(".joinwright-{}-{stamp}-{name}", std::process::id()))
 }
 
 fn check_folder(path: &str) -> Result<(), CadError> {
@@ -592,6 +762,11 @@ impl Cad for FreeCad {
                 }
             }
             self.changed.remove(doc);
+            // Saving through the App document leaves the window's "modified" mark on,
+            // which would then stop close_document; it is saved, so clear it.
+            if let Some(gui) = gui_document(py, doc) {
+                gui.setattr("Modified", false).or_fail()?;
+            }
             self.info(py, &document)
         })
     }
@@ -632,27 +807,33 @@ impl Cad for FreeCad {
     fn open_transaction(&mut self, doc: &str, title: &str) -> Result<(), CadError> {
         Python::attach(|py| {
             let document = self.document(py, doc)?;
-            if self.open.contains(doc) {
+            if self.open.contains_key(doc) {
                 return Err(CadError::failed(format!(
                     "document {doc:?} already has a transaction open"
                 )));
             }
+            if user_editing(py, &document)? {
+                return Err(CadError::user_editing(doc));
+            }
+            undo_on(&document)?;
+            let invalid = invalid_objects(&document)?;
             document
                 .call_method1("openTransaction", (title,))
                 .or_fail()?;
-            self.open.insert(doc.to_string());
+            self.open.insert(doc.to_string(), invalid);
             Ok(())
         })
     }
 
+    /// Keeps the change, unless it broke an object that computed before it; then the
+    /// transaction stays open for the caller to roll back.
     fn commit_transaction(&mut self, doc: &str) -> Result<(), CadError> {
         Python::attach(|py| {
             let document = self.document(py, doc)?;
-            if !self.open.contains(doc) {
-                return Err(CadError::failed(format!(
-                    "document {doc:?} has no transaction to commit"
-                )));
-            }
+            let before = self.open.get(doc).ok_or_else(|| {
+                CadError::failed(format!("document {doc:?} has no transaction to commit"))
+            })?;
+            nothing_newly_broken(&document, before)?;
             document.call_method0("commitTransaction").or_fail()?;
             self.open.remove(doc);
             self.changed.insert(doc.to_string());
@@ -663,13 +844,22 @@ impl Cad for FreeCad {
     fn abort_transaction(&mut self, doc: &str) -> Result<(), CadError> {
         Python::attach(|py| {
             let document = self.document(py, doc)?;
-            if !self.open.remove(doc) {
+            if self.open.remove(doc).is_none() {
                 return Err(CadError::failed(format!(
                     "document {doc:?} has no transaction to abort"
                 )));
             }
             document.call_method0("abortTransaction").or_fail()?;
-            document.call_method0("recompute").or_fail()?;
+            // The change is gone either way; a failed recompute only leaves the view
+            // out of date until the next one, which is no reason to say it wasn't.
+            if let Err(error) = document.call_method0("recompute") {
+                let _ = crate::warning(
+                    py,
+                    &format!(
+                        "Joinwright: a change in {doc} was rolled back, but recomputing the document after it failed ({error})\n"
+                    ),
+                );
+            }
             Ok(())
         })
     }
@@ -785,6 +975,7 @@ impl Cad for FreeCad {
                 .or_fail()?;
             profile.setattr("Shape", face).or_fail()?;
             hide(&profile)?;
+            mark_helper(&profile)?;
             let extrusion = document
                 .call_method1("addObject", ("Part::Extrusion", "Extrude"))
                 .or_fail()?;
@@ -834,6 +1025,7 @@ impl Cad for FreeCad {
                             .or_fail()?;
                         joined.setattr("Shapes", tool_objects.clone()).or_fail()?;
                         hide(&joined)?;
+                        mark_helper(&joined)?;
                         joined
                     };
                     let cut = document
@@ -963,6 +1155,11 @@ impl Cad for FreeCad {
     ) -> Result<ObjectDetail, CadError> {
         Python::attach(|py| {
             let document = self.changing(py, doc)?;
+            if property == DESIGN_PROPERTY {
+                return Err(CadError::invalid(format!(
+                    "{DESIGN_PROPERTY} is the furniture design, which only the furniture tools change"
+                )));
+            }
             let target = object(&document, doc, object_name)?;
             let names: Vec<String> = target
                 .getattr("PropertiesList")
@@ -1004,7 +1201,11 @@ impl Cad for FreeCad {
                 PropertyValue::Vector(v) => target.setattr(property, make_vector(py, v)?),
                 PropertyValue::Color(rgb) => target.setattr(property, (rgb[0], rgb[1], rgb[2])),
                 PropertyValue::Placement(v) => target.setattr(property, make_placement(py, v)?),
-                PropertyValue::Other(_) => unreachable!("refused above"),
+                PropertyValue::Other(_) => {
+                    return Err(CadError::invalid(format!(
+                        "{property} can't be set to a value of type `other`"
+                    )));
+                }
             };
             set.or_kind(
                 CadErrorKind::InvalidArgument,
@@ -1022,8 +1223,9 @@ impl Cad for FreeCad {
     fn delete_objects(&mut self, doc: &str, names: &[String]) -> Result<(), CadError> {
         Python::attach(|py| {
             let document = self.changing(py, doc)?;
+            let mut inputs = Vec::new();
             for name in names {
-                object(&document, doc, name)?;
+                inputs.extend(inputs_of(&object(&document, doc, name)?)?);
             }
             for name in names {
                 // An earlier name may have been the same object twice.
@@ -1035,6 +1237,7 @@ impl Cad for FreeCad {
                     document.call_method1("removeObject", (name,)).or_fail()?;
                 }
             }
+            tidy_up(&document, inputs)?;
             document.call_method0("recompute").or_fail()?;
             Ok(())
         })
@@ -1113,15 +1316,17 @@ impl Cad for FreeCad {
                 )));
             }
             let names = chosen.iter().map(name_of).collect::<Result<Vec<_>, _>>()?;
-            // Don't let an old file pass for the new one.
-            let _ = std::fs::remove_file(path);
+            // Written in full beside the file first, then put in its place, so a
+            // failed export leaves an old file as it was.
+            let temporary = beside(Path::new(path));
+            let written_to = temporary.to_string_lossy().into_owned();
             let written = match format {
                 ExportFormat::Step | ExportFormat::Iges => py
                     .import("Import")
-                    .and_then(|import| import.call_method1("export", (chosen, path))),
+                    .and_then(|import| import.call_method1("export", (chosen, &written_to))),
                 ExportFormat::Stl | ExportFormat::Obj => py
                     .import("Mesh")
-                    .and_then(|mesh| mesh.call_method1("export", (chosen, path))),
+                    .and_then(|mesh| mesh.call_method1("export", (chosen, &written_to))),
                 ExportFormat::Brep => {
                     let shapes = chosen
                         .iter()
@@ -1129,15 +1334,25 @@ impl Cad for FreeCad {
                         .collect::<Result<Vec<_>, _>>()?;
                     py.import("Part")
                         .and_then(|part| part.call_method1("makeCompound", (shapes,)))
-                        .and_then(|compound| compound.call_method1("exportBrep", (path,)))
+                        .and_then(|compound| compound.call_method1("exportBrep", (&written_to,)))
                 }
             };
-            written.or_fail()?;
-            if !Path::new(path).is_file() {
-                return Err(CadError::failed(format!(
-                    "FreeCAD said it exported, but there is no file at {path:?}"
-                )));
+            let placed = written.or_fail().and_then(|_| {
+                if !temporary.is_file() {
+                    return Err(CadError::failed(
+                        "FreeCAD said it exported, but wrote no file; nothing was changed",
+                    ));
+                }
+                std::fs::rename(&temporary, path).map_err(|error| {
+                    CadError::failed(format!(
+                        "couldn't put the export at {path:?} ({error}); nothing was changed"
+                    ))
+                })
+            });
+            if placed.is_err() {
+                let _ = std::fs::remove_file(&temporary);
             }
+            placed?;
             Ok(ExportInfo {
                 path: path.to_string(),
                 format,
@@ -1179,32 +1394,23 @@ impl Cad for FreeCad {
                 ViewDirection::Left => "viewLeft",
                 ViewDirection::Right => "viewRight",
             };
-            view.call_method0(turn).or_fail()?;
-            view.call_method0("fitAll").or_fail()?;
-            let file = std::env::temp_dir().join(format!(
-                "joinwright-view-{}-{}.png",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|t| t.as_nanos())
-                    .unwrap_or(0)
-            ));
-            let file_text = file.to_string_lossy().into_owned();
-            view.call_method1("saveImage", (file_text.as_str(), width, height, "White"))
-                .or_fail()?;
-            let png = std::fs::read(&file)
-                .map_err(|error| CadError::failed(format!("couldn't read the picture: {error}")));
-            let _ = std::fs::remove_file(&file);
-            png
+            // The user's own camera, put back afterwards, so the picture doesn't turn
+            // the view they are working in.
+            let camera = view.call_method0("getCamera").or_fail()?;
+            let picture = take_picture(&view, turn, width, height);
+            let restored = view.call_method1("setCamera", (camera,)).or_fail();
+            let png = picture?;
+            restored?;
+            Ok(png)
         })
     }
 
     fn undo(&mut self, doc: &str) -> Result<(), CadError> {
-        self.step(doc, "undo", "UndoCount")
+        self.step(doc, "undo", "UndoNames")
     }
 
     fn redo(&mut self, doc: &str) -> Result<(), CadError> {
-        self.step(doc, "redo", "RedoCount")
+        self.step(doc, "redo", "RedoNames")
     }
 
     fn recompute(&mut self, doc: &str) -> Result<(), CadError> {
@@ -1226,25 +1432,35 @@ impl Cad for FreeCad {
         Python::attach(|py| {
             let io = py.import("io").or_fail()?;
             let output = io.call_method0("StringIO").or_fail()?;
-            let redirect = py
-                .import("contextlib")
-                .or_fail()?
-                .call_method1("redirect_stdout", (&output,))
-                .or_fail()?;
+            // What the code prints, to standard output and standard error alike.
+            let contextlib = py.import("contextlib").or_fail()?;
+            let redirects = [
+                contextlib
+                    .call_method1("redirect_stdout", (&output,))
+                    .or_fail()?,
+                contextlib
+                    .call_method1("redirect_stderr", (&output,))
+                    .or_fail()?,
+            ];
             let globals = PyDict::new(py);
             globals.set_item("__name__", "__joinwright__").or_fail()?;
-            redirect.call_method0("__enter__").or_fail()?;
+            for redirect in &redirects {
+                redirect.call_method0("__enter__").or_fail()?;
+            }
             let ran = py.import("builtins").and_then(|builtins| {
                 builtins.call_method1("exec", (PyString::new(py, code), &globals))
             });
-            redirect
-                .call_method1("__exit__", (py.None(), py.None(), py.None()))
-                .or_fail()?;
+            for redirect in redirects.iter().rev() {
+                redirect
+                    .call_method1("__exit__", (py.None(), py.None(), py.None()))
+                    .or_fail()?;
+            }
             let printed: String = output
                 .call_method0("getvalue")
                 .or_fail()?
                 .extract()
                 .or_fail()?;
+            let printed = cut(printed, PRINTED_LIMIT);
             match ran {
                 Ok(_) => Ok(printed),
                 Err(error) => {
@@ -1321,21 +1537,28 @@ impl Cad for FreeCad {
 }
 
 impl FreeCad {
-    /// Undo or redo one step: `method` is the document's method, and `count` the
-    /// property saying how many steps it can take.
-    fn step(&mut self, doc: &str, method: &str, count: &str) -> Result<(), CadError> {
+    /// Undo or redo one step: `method` is the document's method, and `names` the
+    /// property listing the steps it can take, newest first.
+    fn step(&mut self, doc: &str, method: &str, names: &str) -> Result<(), CadError> {
         Python::attach(|py| {
             let document = self.document(py, doc)?;
-            if self.open.contains(doc) {
+            if self.open.contains_key(doc) {
                 return Err(CadError::not_possible(format!(
                     "document {doc:?} is in the middle of a change"
                 )));
             }
-            let steps: i64 = document.getattr(count).or_fail()?.extract().or_fail()?;
-            if steps == 0 {
+            if user_editing(py, &document)? {
+                return Err(CadError::user_editing(doc));
+            }
+            // FreeCAD lists the steps newest first.
+            let steps: Vec<String> = document.getattr(names).or_fail()?.extract().or_fail()?;
+            let Some(next) = steps.first() else {
                 return Err(CadError::not_possible(format!(
                     "there is nothing to {method} in document {doc:?}"
                 )));
+            };
+            if !ours(next) {
+                return Err(CadError::not_ours(doc, method, next));
             }
             document.call_method0(method).or_fail()?;
             document.call_method0("recompute").or_fail()?;
@@ -1343,4 +1566,60 @@ impl FreeCad {
             Ok(())
         })
     }
+}
+
+/// Turns `view` with its method `turn`, fits the model in it, and returns a picture of
+/// it, `width` by `height` pixels, as PNG bytes. The file goes in a folder of its own
+/// that is made new for it, so nothing else can be waiting at its path.
+fn take_picture(
+    view: &Bound<'_, PyAny>,
+    turn: &str,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, CadError> {
+    view.call_method0(turn).or_fail()?;
+    view.call_method0("fitAll").or_fail()?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|time| time.as_nanos())
+        .unwrap_or(0);
+    let folder =
+        std::env::temp_dir().join(format!("joinwright-view-{}-{stamp}", std::process::id()));
+    std::fs::create_dir(&folder).map_err(|error| {
+        CadError::failed(format!("couldn't make a folder for the picture: {error}"))
+    })?;
+    let file = folder.join("view.png");
+    let saved = view
+        .call_method1(
+            "saveImage",
+            (file.to_string_lossy().as_ref(), width, height, "White"),
+        )
+        .or_fail()
+        .and_then(|_| {
+            std::fs::read(&file)
+                .map_err(|error| CadError::failed(format!("couldn't read the picture: {error}")))
+        });
+    let _ = std::fs::remove_dir_all(&folder);
+    saved
+}
+
+/// The most of what `run_python` printed that is passed back, in bytes. Enough for any
+/// answer an agent reads; a runaway loop printing gigabytes stays in FreeCAD.
+const PRINTED_LIMIT: usize = 64 * 1024;
+
+/// `text` cut to at most `limit` bytes, on a character boundary, saying it was cut.
+fn cut(mut text: String, limit: usize) -> String {
+    if text.len() <= limit {
+        return text;
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let total = text.len();
+    text.truncate(end);
+    text.push_str(&format!(
+        "\n[cut here: it printed {total} bytes, and only the first {limit} are shown]"
+    ));
+    text
 }

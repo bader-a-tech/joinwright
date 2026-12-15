@@ -28,5 +28,10 @@ serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 
+[features]
+# `_fail_next_draw`, which `cargo xtask freecad-check` uses to make a redraw fail on
+# purpose. Only the check's own build has it; the add-on users install doesn't.
+check-hooks = []
+
 [lints]
 workspace = true

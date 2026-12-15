@@ -348,6 +348,9 @@ pub enum CadErrorKind {
     Disabled,
     /// FreeCAD failed while doing it, or is too busy to do it.
     Failed,
+    /// The user is in the middle of an edit in FreeCAD, such as a task dialog, so a
+    /// change now would get mixed into theirs.
+    UserEditing,
 }
 
 impl CadError {
@@ -356,6 +359,23 @@ impl CadError {
             kind,
             message: message.into(),
         }
+    }
+
+    /// The user is in the middle of an edit in `doc`.
+    pub fn user_editing(doc: &str) -> CadError {
+        CadError::new(
+            CadErrorKind::UserEditing,
+            format!(
+                "the user is in the middle of an edit in FreeCAD (document {doc:?}), so nothing was changed; ask them to finish or cancel it, then try again"
+            ),
+        )
+    }
+
+    /// The step `undo` or `redo` would take in `doc` is the user's own, called `title`.
+    pub fn not_ours(doc: &str, verb: &str, title: &str) -> CadError {
+        CadError::not_possible(format!(
+            "the next step to {verb} in document {doc:?} is the user's own edit ({title:?}), not one you made, so I left it; ask the user if it should be taken back"
+        ))
     }
 
     /// No open document called `doc`.
@@ -395,6 +415,15 @@ impl std::fmt::Display for CadError {
 
 impl std::error::Error for CadError {}
 
+/// How the title of every undo step Joinwright makes begins, so its own steps can be
+/// told from the user's.
+pub const OUR_CHANGES: &str = "Joinwright: ";
+
+/// Whether an undo step called `title` is one Joinwright made.
+pub fn ours(title: &str) -> bool {
+    title.starts_with(OUR_CHANGES)
+}
+
 /// Everything the tools can ask of FreeCAD. Every method runs on FreeCAD's main
 /// thread, one at a time, so none of them need to be thread safe. `doc` is always a
 /// document's name, never its label.
@@ -421,7 +450,8 @@ pub trait Cad {
     fn object(&mut self, doc: &str, name: &str) -> Result<ObjectDetail, CadError>;
 
     /// Starts a transaction: the changes until [`Cad::commit_transaction`] are one undo
-    /// step called `title`. Only one is open at a time per document.
+    /// step called `title`. Only one is open at a time per document. Refused with
+    /// [`CadErrorKind::UserEditing`] while the user is in the middle of an edit.
     fn open_transaction(&mut self, doc: &str, title: &str) -> Result<(), CadError>;
     /// Ends the open transaction and keeps its changes as one undo step. A transaction
     /// that changed nothing leaves no undo step.
@@ -505,9 +535,11 @@ pub trait Cad {
         height: u32,
     ) -> Result<Vec<u8>, CadError>;
 
-    /// Takes back the last undo step.
+    /// Takes back the last undo step. Refused unless that step is one of Joinwright's
+    /// (its title starts with [`OUR_CHANGES`]), so an agent never undoes the user's own
+    /// edit, and refused while the user is in the middle of an edit.
     fn undo(&mut self, doc: &str) -> Result<(), CadError>;
-    /// Does again the last undo step taken back.
+    /// Does again the last undo step taken back, on the same terms as [`Cad::undo`].
     fn redo(&mut self, doc: &str) -> Result<(), CadError>;
     /// Rebuilds every object that needs it.
     fn recompute(&mut self, doc: &str) -> Result<(), CadError>;
@@ -544,7 +576,7 @@ pub trait CadExt: Cad {
         title: &str,
         change: impl FnOnce(&mut Self) -> Result<T, CadError>,
     ) -> Result<T, CadError> {
-        self.open_transaction(doc, title)?;
+        self.open_transaction(doc, &format!("{OUR_CHANGES}{title}"))?;
         match catch_unwind(AssertUnwindSafe(|| change(&mut *self))) {
             Ok(Ok(value)) => match self.commit_transaction(doc) {
                 Ok(()) => Ok(value),

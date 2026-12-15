@@ -79,6 +79,16 @@ impl Session {
         Ok(objects)
     }
 
+    /// Just the names of the objects in `document`, sorted.
+    async fn object_names(&self, document: &str) -> Result<Vec<String>, String> {
+        Ok(self
+            .names(document)
+            .await?
+            .iter()
+            .filter_map(|object| object["name"].as_str().map(str::to_string))
+            .collect())
+    }
+
     /// Runs Python in FreeCAD; the check turns it on.
     async fn python(&self, code: &str) -> Result<CallToolResult, String> {
         self.call("run_python", json!({ "code": code })).await
@@ -283,7 +293,9 @@ async fn steps(
             .to_string(),
     );
 
-    // A document the user made with undo off gets it on when the agent first touches it.
+    // A document the user made, with undo set off. FreeCAD 26.3 keeps undo on whatever
+    // is set, so this shows the agent's change in such a document undoes; on a FreeCAD
+    // that honours UndoMode 0, the first change turns undo back on.
     let user = s
         .python("import FreeCAD\nd = FreeCAD.newDocument('UserDoc')\nd.UndoMode = 0\nprint(d.Name, end='')")
         .await?;
@@ -308,7 +320,11 @@ async fn steps(
     ensure(s.names(&user_name).await?.is_empty(), || {
         "undo in the user's document didn't take the sphere back".to_string()
     })?;
-    report.push("a user's document with undo off gets undo on and its changes undo".to_string());
+    report.push(
+        "in a document the user made with undo set off, undo is on and the agent's change undoes"
+            .to_string(),
+    );
+    guard_the_users_work(s, scratch, &mut report).await?;
 
     // The reference bookcase, through the furniture tools.
     let shop = s.ok("new_document", json!({ "name": "Shop" })).await?["name"]
@@ -435,4 +451,235 @@ async fn steps(
         millis(cut_list)
     ));
     Ok(report)
+}
+
+/// A property of `object`, as get_object shows it.
+async fn property(s: &Session, document: &str, object: &str, name: &str) -> Result<Value, String> {
+    let detail = s
+        .ok(
+            "get_object",
+            json!({ "document": document, "object": object }),
+        )
+        .await?;
+    Ok(detail["properties"][name].clone())
+}
+
+async fn visible(s: &Session, document: &str, object: &str) -> Result<bool, String> {
+    let detail = s
+        .ok(
+            "get_object",
+            json!({ "document": document, "object": object }),
+        )
+        .await?;
+    Ok(detail["visible"] == true)
+}
+
+/// Agents must never break what the user made: no change that leaves another object
+/// failing, nothing while the user is editing, no undoing the user's own steps, no old
+/// file lost to a failed export, and no hidden leftovers when an object goes.
+async fn guard_the_users_work(
+    s: &Session,
+    scratch: &Path,
+    report: &mut Vec<String>,
+) -> Result<(), String> {
+    let doc = s.ok("new_document", json!({ "name": "Guard" })).await?["name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let name = |made: Value| made["name"].as_str().unwrap_or_default().to_string();
+    let block = |x: f64| {
+        json!({
+            "document": doc, "shape": { "kind": "box", "length": 100, "width": 60, "height": 40 },
+            "placement": { "position": { "x": x, "y": 0, "z": 0 } }
+        })
+    };
+
+    // A change that would break another object is refused and rolled back.
+    let base = name(s.ok("create_shape", block(0.0)).await?);
+    let rounded = name(
+        s.ok(
+            "fillet",
+            json!({ "document": doc, "object": base, "radius": 2 }),
+        )
+        .await?,
+    );
+    let message = s
+        .refused(
+            "set_property",
+            json!({
+                "document": doc, "object": base, "property": "Height",
+                "value": { "type": "length", "value": 1 }
+            }),
+            "NOT_POSSIBLE",
+        )
+        .await?;
+    ensure(message.contains(&rounded), || {
+        format!("the refusal should name {rounded}: {message}")
+    })?;
+    let height = property(s, &doc, &base, "Height").await?;
+    ensure(height["value"] == 40.0, || {
+        format!("the box's height changed anyway: {height}")
+    })?;
+
+    // Deleting what an object was made from shows it again; my helpers go with it.
+    let a = name(s.ok("create_shape", block(300.0)).await?);
+    let b = name(s.ok("create_shape", block(320.0)).await?);
+    let c = name(s.ok("create_shape", block(340.0)).await?);
+    let cut = name(
+        s.ok(
+            "boolean",
+            json!({ "document": doc, "operation": "cut", "base": a, "tools": [b, c] }),
+        )
+        .await?,
+    );
+    let before = s.names(&doc).await?.len();
+    s.ok(
+        "delete_objects",
+        json!({ "document": doc, "objects": [cut] }),
+    )
+    .await?;
+    for input in [&a, &b, &c] {
+        ensure(visible(s, &doc, input).await?, || {
+            format!("{input} stayed hidden after the cut made from it went")
+        })?;
+    }
+    let after = s.names(&doc).await?.len();
+    ensure(after == before - 2, || {
+        format!(
+            "deleting the cut should also take its hidden helper: {before} objects became {after}"
+        )
+    })?;
+    let extruded = name(
+        s.ok(
+            "extrude_profile",
+            json!({
+                "document": doc, "plane": "xy", "height": 10,
+                "points": [[0, 0], [50, 0], [50, 20], [0, 20]]
+            }),
+        )
+        .await?,
+    );
+    let before = s.names(&doc).await?.len();
+    s.ok(
+        "delete_objects",
+        json!({ "document": doc, "objects": [extruded] }),
+    )
+    .await?;
+    let after = s.names(&doc).await?.len();
+    ensure(after == before - 2, || {
+        format!(
+            "deleting the extrusion should also take its profile: {before} objects became {after}"
+        )
+    })?;
+
+    // While the user has a change of their own going, nothing is changed.
+    let open = s
+        .python(&format!(
+            "import FreeCAD\nd = FreeCAD.getDocument('{doc}')\nd.openTransaction('Pad')\nd.addObject('Part::Box', 'Theirs')"
+        ))
+        .await?;
+    ensure(open.is_error != Some(true), || text_of(&open))?;
+    let objects = s.object_names(&doc).await?;
+    for (tool, arguments) in [
+        ("create_shape", block(600.0)),
+        ("undo", json!({ "document": doc })),
+    ] {
+        let message = s.refused(tool, arguments, "USER_EDITING").await?;
+        ensure(message.contains("finish or cancel"), || message.clone())?;
+    }
+    ensure(s.object_names(&doc).await? == objects, || {
+        "a change went in while the user was editing".to_string()
+    })?;
+    // Their change done, it is theirs: the agent's undo leaves it.
+    let done = s
+        .python(&format!(
+            "import FreeCAD\nFreeCAD.getDocument('{doc}').commitTransaction()"
+        ))
+        .await?;
+    ensure(done.is_error != Some(true), || text_of(&done))?;
+    let message = s
+        .refused("undo", json!({ "document": doc }), "NOT_POSSIBLE")
+        .await?;
+    ensure(message.contains("user's own edit"), || message.clone())?;
+    ensure(s.object_names(&doc).await? == objects, || {
+        "the user's own change was undone".to_string()
+    })?;
+    // A change of the agent's on top undoes as before.
+    s.ok("create_shape", block(600.0)).await?;
+    s.ok("undo", json!({ "document": doc })).await?;
+    let now = s.object_names(&doc).await?;
+    ensure(now == objects, || {
+        format!("the agent's own change didn't undo: {objects:?} became {now:?}")
+    })?;
+
+    // A failed export leaves the file that was there.
+    let kept = scratch.join("kept.step");
+    std::fs::write(&kept, "the old file").map_err(|e| e.to_string())?;
+    let mut permissions = std::fs::metadata(&kept)
+        .map_err(|e| e.to_string())?
+        .permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&kept, permissions.clone()).map_err(|e| e.to_string())?;
+    let failed = s
+        .call(
+            "export",
+            json!({ "document": doc, "format": "step", "path": kept.display().to_string(), "objects": [a] }),
+        )
+        .await?;
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&kept, permissions).map_err(|e| e.to_string())?;
+    ensure(failed.is_error == Some(true), || {
+        format!(
+            "exporting over a read-only file should fail: {}",
+            text_of(&failed)
+        )
+    })?;
+    let left = std::fs::read_to_string(&kept).map_err(|e| e.to_string())?;
+    ensure(left == "the old file", || {
+        "a failed export changed the file that was there".to_string()
+    })?;
+    s.ok(
+        "export",
+        json!({ "document": doc, "format": "step", "path": kept.display().to_string(), "objects": [a] }),
+    )
+    .await?;
+    let head = std::fs::read(&kept).map_err(|e| e.to_string())?;
+    ensure(head.starts_with(b"ISO-10303-21"), || {
+        "the export didn't replace the old file".to_string()
+    })?;
+    let leftovers: Vec<String> = std::fs::read_dir(scratch)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|file| file.starts_with(".joinwright-"))
+        .collect();
+    ensure(leftovers.is_empty(), || {
+        format!("exports left files behind: {leftovers:?}")
+    })?;
+
+    // What Python prints comes back, standard error too, cut at 64 KiB.
+    let printed = s
+        .ok(
+            "run_python",
+            json!({ "code": "import sys\nprint('x' * 100000)\nprint('to stderr', file=sys.stderr)" }),
+        )
+        .await?;
+    let output = printed["output"].as_str().unwrap_or_default();
+    ensure(
+        output.len() < 66 * 1024 && output.contains("cut here"),
+        || format!("long output wasn't cut: {} bytes", output.len()),
+    )?;
+    let errors = s
+        .ok(
+            "run_python",
+            json!({ "code": "import sys\nprint('to stderr', file=sys.stderr)" }),
+        )
+        .await?;
+    ensure(errors["output"] == "to stderr\n", || {
+        format!("standard error wasn't captured: {errors}")
+    })?;
+
+    report.push("a change that would break another object, any change while the user edits, and undoing the user's own step are refused; a failed export keeps the old file; deleting a cut or extrusion shows its inputs and removes its helpers; Python output is cut at 64 KiB with standard error".to_string());
+    Ok(())
 }

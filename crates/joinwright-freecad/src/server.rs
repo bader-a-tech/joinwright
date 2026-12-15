@@ -160,12 +160,56 @@ fn run_waiting_jobs() {
             }
         });
     });
+    Python::attach(report_panics);
 }
 
-/// Called once by `InitGui.py` when FreeCAD's window starts: starts the MCP server and
-/// the timer that runs its requests, and says where agents connect in the Report
-/// view. It never raises into FreeCAD's start; problems go to the Report view as
-/// warnings. A second call does nothing.
+/// Panics seen since they were last reported, waiting to go to the Report view. A job's
+/// panic becomes an error for the agent, but what it said is worth keeping for the user
+/// too, and a panic hook is no place to call into FreeCAD.
+static PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Keeps every panic's message and place for the Report view, then does what the hook
+/// before it did.
+fn keep_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let payload = info.payload();
+            let what = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic".to_string());
+            let place = info
+                .location()
+                .map(|at| format!(" at {}:{}", at.file(), at.line()))
+                .unwrap_or_default();
+            PANICS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(format!("{what}{place}"));
+            before(info);
+        }));
+    });
+}
+
+/// Writes the panics kept since last time to the Report view.
+fn report_panics(py: Python<'_>) {
+    let panics = std::mem::take(&mut *PANICS.lock().unwrap_or_else(PoisonError::into_inner));
+    for panic in panics {
+        let _ = crate::warning(
+            py,
+            &format!("Joinwright failed inside while running an agent's request: {panic}\n"),
+        );
+    }
+}
+
+/// Called once by `InitGui.py` when FreeCAD's window starts: starts the timer that runs
+/// agents' requests and then the MCP server, and says where agents connect in the
+/// Report view. It never raises into FreeCAD's start: problems go to the Report view as
+/// warnings, and leave nothing listening. A second call does nothing. Only a call from
+/// headless FreeCAD, which has no window, is refused, as a mistake in the call.
 #[pyfunction]
 pub fn install(py: Python<'_>) -> PyResult<()> {
     if !gui_up(py)? {
@@ -173,17 +217,39 @@ pub fn install(py: Python<'_>) -> PyResult<()> {
             "install() is for FreeCAD's window; in FreeCADCmd call joinwright_freecad.serve()",
         ));
     }
-    match claim(Drainer::Timer) {
-        Ok(true) => return Ok(()),
-        Ok(false) => {}
-        Err(why) => return crate::warning(py, &format!("Joinwright: {why}\n")),
+    if let Err(why) = install_in_window(py) {
+        let _ = crate::warning(py, &format!("Joinwright: {why}\n"));
     }
+    Ok(())
+}
+
+fn install_in_window(py: Python<'_>) -> Result<(), String> {
+    if claim(Drainer::Timer)? {
+        return Ok(());
+    }
+    let installed = timer_then_server(py);
+    if installed.is_err() {
+        release();
+    }
+    installed
+}
+
+/// The timer first, already running, and then the server. The timer does nothing until
+/// there are jobs, so if the server can't start, the timer is stopped and nothing is
+/// left; and the server never listens for requests nothing would run.
+fn timer_then_server(py: Python<'_>) -> Result<(), String> {
+    keep_panics();
+    let timer = start_timer(py).map_err(|error| {
+        format!(
+            "couldn't start the timer that runs agents' requests ({error}), so agents can't connect"
+        )
+    })?;
     let settings = Settings::from_env();
     let (port, queue) = match start(settings) {
         Ok(started) => started,
         Err(why) => {
-            release();
-            return crate::warning(py, &format!("Joinwright: {why}\n"));
+            let _ = timer.call_method0("stop");
+            return Err(why);
         }
     };
     MAIN.with(|main| {
@@ -192,6 +258,11 @@ pub fn install(py: Python<'_>) -> PyResult<()> {
             cad: FreeCad::new(settings.allow_python),
         });
     });
+    let _ = TIMER.set(py, timer.unbind());
+    crate::message(py, &connect_text(port)).map_err(|error| error.to_string())
+}
+
+fn start_timer(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
     let tick = PyCFunction::new_closure(py, Some(c"joinwright_run_jobs"), None, |_, _| {
         run_waiting_jobs();
     })?;
@@ -199,8 +270,7 @@ pub fn install(py: Python<'_>) -> PyResult<()> {
     timer.call_method1("setInterval", (TIMER_MS,))?;
     timer.getattr("timeout")?.call_method1("connect", (tick,))?;
     timer.call_method0("start")?;
-    let _ = TIMER.set(py, timer.unbind());
-    crate::message(py, &connect_text(port))
+    Ok(timer)
 }
 
 /// Serves agents from headless FreeCAD (`FreeCADCmd`): starts the MCP server, says
@@ -215,6 +285,7 @@ pub fn serve(py: Python<'_>) -> PyResult<()> {
         ));
     }
     claim(Drainer::Loop).map_err(PyRuntimeError::new_err)?;
+    keep_panics();
     let settings = Settings::from_env();
     let (port, queue) = start(settings).map_err(|why| {
         release();
@@ -231,6 +302,7 @@ pub fn serve(py: Python<'_>) -> PyResult<()> {
         // Waiting lets go of Python, and each job takes it back while it runs.
         let Main { queue, cad } = &mut main;
         let ran = py.detach(move || queue.wait_and_drain(cad, HEADLESS_WAIT, HEADLESS_BUDGET));
+        report_panics(py);
         if ran.is_none() {
             return Err(PyRuntimeError::new_err(
                 "the MCP server stopped; see the messages above",

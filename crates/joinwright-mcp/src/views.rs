@@ -90,6 +90,7 @@ pub(crate) fn cad_error(error: &CadError) -> CallToolResult {
         CadErrorKind::NoGui => "NO_GUI",
         CadErrorKind::Disabled => "DISABLED",
         CadErrorKind::Failed => "FREECAD_FAILED",
+        CadErrorKind::UserEditing => "USER_EDITING",
     };
     let mut message = error.message.clone();
     if error.kind == CadErrorKind::NoDocument {
@@ -257,6 +258,7 @@ mod tests {
             (CadErrorKind::NoGui, "NO_GUI"),
             (CadErrorKind::Disabled, "DISABLED"),
             (CadErrorKind::Failed, "FREECAD_FAILED"),
+            (CadErrorKind::UserEditing, "USER_EDITING"),
         ];
         for (kind, code) in kinds {
             let result = cad_error(&CadError::new(kind, "what happened"));

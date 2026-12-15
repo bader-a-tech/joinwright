@@ -9,6 +9,7 @@ use joinwright_scene::{Block, Cut, Group, Scene};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use std::collections::{HashMap, HashSet};
+#[cfg(feature = "check-hooks")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Marks a board Joinwright owns; the value is the board's key, `jw<piece>_<label>`.
@@ -21,6 +22,7 @@ const HASH_PROPERTY: &str = "JoinwrightHash";
 /// Makes the next draw fail once it has drawn this many boards, so `cargo xtask
 /// freecad-check` can prove a failed redraw leaves the document as it was. `usize::MAX`
 /// is off, which it always is unless the check turns it on.
+#[cfg(feature = "check-hooks")]
 pub static FAIL_AFTER_BOARDS: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// What a draw did.
@@ -176,15 +178,7 @@ fn draw_group(
                 .setattr("ShapeColor", solid.color)?;
         }
         *boards += 1;
-        if FAIL_AFTER_BOARDS
-            .compare_exchange(*boards, usize::MAX, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
-                "failing this redraw on purpose after {} boards, for the check",
-                boards
-            )));
-        }
+        fail_on_purpose(*boards)?;
     }
     Ok(())
 }
@@ -239,4 +233,24 @@ pub(crate) fn make_cut<'py>(
         ),
         Cut::Block(block) => make_box(app, part, block),
     }
+}
+
+/// Fails the draw once it has drawn as many boards as `_fail_next_draw` asked.
+#[cfg(feature = "check-hooks")]
+fn fail_on_purpose(boards: usize) -> PyResult<()> {
+    if FAIL_AFTER_BOARDS
+        .compare_exchange(boards, usize::MAX, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "failing this redraw on purpose after {boards} boards, for the check"
+        )));
+    }
+    Ok(())
+}
+
+/// Never fails: only the check's own build can be made to.
+#[cfg(not(feature = "check-hooks"))]
+fn fail_on_purpose(_boards: usize) -> PyResult<()> {
+    Ok(())
 }
