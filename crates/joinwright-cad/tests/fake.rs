@@ -598,7 +598,7 @@ fn the_furniture_design_lives_in_the_document() {
         .collect();
     assert_eq!(boards.len(), 8);
     let side = boards.iter().find(|o| o.name == "jw0_A").unwrap();
-    assert_eq!(side.label, "A side");
+    assert_eq!(side.label, "Bookcase: A side");
     assert_eq!(side.type_id, "Part::Feature");
     assert_eq!(
         side.bounds.unwrap().size(),

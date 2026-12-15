@@ -55,7 +55,8 @@ pub enum Cut {
 pub struct Solid {
     /// Unique and ASCII, so it can be a FreeCAD object name: `jw<piece id>_<label>`.
     pub key: String,
-    /// What the user sees, such as "A side".
+    /// What the user sees, the piece name first so every label in a document is
+    /// different, such as "Bookcase: A side".
     pub label: String,
     /// What the board does in the piece.
     pub role: Role,
@@ -135,22 +136,27 @@ pub struct Fitting {
     /// Unique and ASCII, like a board's: `jw<piece id>_<label>_handle` for the handle on
     /// front `<label>`, `jw<piece id>_<label>_leg<n>` for the legs under board `<label>`.
     pub key: String,
-    /// What the user sees, such as "G handle" or "C leg 1".
+    /// What the user sees, the piece name first, such as "Chest: G handle" or
+    /// "Chest: C leg 1".
     pub label: String,
     /// Red, green and blue from 0 to 1.
     pub color: (f32, f32, f32),
-    pub shape: FittingShape,
+    /// The pieces it is made of, drawn as one object. They touch but don't overlap.
+    pub shapes: Vec<FittingShape>,
 }
 
 impl Fitting {
     /// The fitting's volume in cubic millimeters.
     pub fn volume(&self) -> f64 {
-        match self.shape {
-            FittingShape::Block(block) => block.size.iter().product(),
-            FittingShape::Cylinder { radius, height, .. } => {
-                std::f64::consts::PI * radius * radius * height
-            }
-        }
+        self.shapes
+            .iter()
+            .map(|shape| match *shape {
+                FittingShape::Block(block) => block.size.iter().product(),
+                FittingShape::Cylinder { radius, height, .. } => {
+                    std::f64::consts::PI * radius * radius * height
+                }
+            })
+            .sum()
     }
 }
 
@@ -213,20 +219,23 @@ impl Group {
             for channel in [fitting.color.0, fitting.color.1, fitting.color.2] {
                 channel.to_bits().hash(&mut hasher);
             }
-            match &fitting.shape {
-                FittingShape::Block(block) => {
-                    0u8.hash(&mut hasher);
-                    hash_block(block, &mut hasher);
-                }
-                FittingShape::Cylinder {
-                    base,
-                    axis,
-                    radius,
-                    height,
-                } => {
-                    1u8.hash(&mut hasher);
-                    for value in base.iter().chain(axis).chain([radius, height]) {
-                        value.to_bits().hash(&mut hasher);
+            fitting.shapes.len().hash(&mut hasher);
+            for shape in &fitting.shapes {
+                match shape {
+                    FittingShape::Block(block) => {
+                        0u8.hash(&mut hasher);
+                        hash_block(block, &mut hasher);
+                    }
+                    FittingShape::Cylinder {
+                        base,
+                        axis,
+                        radius,
+                        height,
+                    } => {
+                        1u8.hash(&mut hasher);
+                        for value in base.iter().chain(axis).chain([radius, height]) {
+                            value.to_bits().hash(&mut hasher);
+                        }
                     }
                 }
             }
@@ -301,7 +310,12 @@ fn solid(piece: &Piece, part: &Part, shift: Length) -> Solid {
         .collect();
     Solid {
         key: format!("jw{}_{}", piece.id.0, ascii(&part.label)),
-        label: format!("{} {}", part.label, part.role.as_str().replace('_', " ")),
+        label: format!(
+            "{}: {} {}",
+            piece.name,
+            part.label,
+            part.role.as_str().replace('_', " ")
+        ),
         role: part.role,
         material: part.material.0.clone(),
         color: color(part.role),
@@ -318,6 +332,9 @@ const HANDLE_BAR: Length = Length::mm(12);
 
 /// How far a drawn handle bar reaches past each of its bolt holes.
 const HANDLE_END: Length = Length::mm(16);
+
+/// The square section of the posts that hold a drawn handle bar off the front.
+const HANDLE_POST: Length = Length::mm(8);
 
 /// A handle for each handle connection, from its bolt holes, and a leg for each leg
 /// connection, under the middle of its screws. A connection whose hardware or holes are
@@ -371,11 +388,31 @@ fn fittings(piece: &Piece, catalog: &Catalog, shift: Length) -> Vec<Fitting> {
                     low = low.with(axis, low.get(axis) - reach_low);
                     high = high.with(axis, high.get(axis) + reach_high);
                 }
+                let mut shapes = vec![FittingShape::Block(block(
+                    &Aabb::from_corners(low, high),
+                    shift,
+                ))];
+                // A post at each bolt, from the front's face to the back of the bar.
+                let behind_bar = face + HANDLE_BAR;
+                if behind_bar < part.bounds.min.y {
+                    for bolt in &bolts {
+                        let half = HANDLE_POST / 2;
+                        let near = bolt.entry.with(Axis::Y, behind_bar);
+                        let far = bolt.entry.with(Axis::Y, part.bounds.min.y);
+                        let corner = |at: Vec3, by: Length| {
+                            at.with(Axis::X, at.x + by).with(Axis::Z, at.z + by)
+                        };
+                        shapes.push(FittingShape::Block(block(
+                            &Aabb::from_corners(corner(near, -half), corner(far, half)),
+                            shift,
+                        )));
+                    }
+                }
                 drawn.push(Fitting {
                     key: format!("{key}_handle"),
-                    label: format!("{} handle", part.label),
+                    label: format!("{}: {} handle", piece.name, part.label),
                     color: FITTING_COLOR,
-                    shape: FittingShape::Block(block(&Aabb::from_corners(low, high), shift)),
+                    shapes,
                 });
             }
             Joint::Leg { leg } => {
@@ -403,14 +440,14 @@ fn fittings(piece: &Piece, catalog: &Catalog, shift: Length) -> Vec<Fitting> {
                 *number += 1;
                 drawn.push(Fitting {
                     key: format!("{key}_leg{number}"),
-                    label: format!("{} leg {number}", part.label),
+                    label: format!("{}: {} leg {number}", piece.name, part.label),
                     color: FITTING_COLOR,
-                    shape: FittingShape::Cylinder {
+                    shapes: vec![FittingShape::Cylinder {
                         base: point(foot, shift),
                         axis: [0.0, 0.0, 1.0],
                         radius: mm(spec.foot_diameter) / 2.0,
                         height: mm(spec.height),
-                    },
+                    }],
                 });
             }
             _ => {}

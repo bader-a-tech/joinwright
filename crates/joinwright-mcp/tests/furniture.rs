@@ -109,15 +109,27 @@ async fn a_kitchen_unit_gets_its_plinth_fronts_drawer_box_and_handles() {
     assert_eq!(
         handles,
         vec![
-            ("jw0_G_handle", "G handle", "Part::Feature", Some("jw0")),
-            ("jw0_H_handle", "H handle", "Part::Feature", Some("jw0")),
+            (
+                "jw0_G_handle",
+                "Base unit: G handle",
+                "Part::Feature",
+                Some("jw0")
+            ),
+            (
+                "jw0_H_handle",
+                "Base unit: H handle",
+                "Part::Feature",
+                Some("jw0")
+            ),
         ]
     );
     let volume = h
         .cad(|cad| cad.object(DOC, "jw0_H_handle").unwrap().volume)
         .await
         .unwrap();
-    assert!((volume - 12.0 * 12.0 * 160.0).abs() < 1e-6, "{volume}");
+    // A 160 mm bar 12 mm square on two 8 mm posts 18 mm long.
+    let wanted = 12.0 * 12.0 * 160.0 + 2.0 * 8.0 * 18.0 * 8.0;
+    assert!((volume - wanted).abs() < 1e-6, "{volume}");
     h.stop().await;
 }
 
@@ -190,5 +202,42 @@ async fn the_server_tells_agents_about_bases_fronts_and_warnings() {
             assert!(description.contains(word), "{name} {word}: {description}");
         }
     }
+    // An agent must not mistake the order of the sections.
+    let order = "the first section is the lowest front";
+    assert!(instructions.contains(order), "{instructions}");
+    let add = tools.iter().find(|t| t.name == "add_carcass").unwrap();
+    assert!(add.description.as_deref().unwrap().contains(order));
+    let schema = serde_json::to_string(&add.input_schema).unwrap();
+    assert!(schema.contains(order), "{schema}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn every_board_and_fitting_is_labelled_with_its_piece() {
+    let h = common::start().await;
+    for name in ["Left unit", "Right unit"] {
+        h.ok(
+            "add_carcass",
+            json!({ "document": DOC, "name": name, "carcass": kitchen() }),
+        )
+        .await;
+    }
+    let objects = h.cad(|cad| cad.objects(DOC).unwrap()).await;
+    let label = |name: &str| {
+        objects
+            .iter()
+            .find(|o| o.name == name)
+            .map(|o| o.label.clone())
+            .unwrap()
+    };
+    assert_eq!(label("jw0"), "Left unit");
+    assert_eq!(label("jw0_A"), "Left unit: A side");
+    assert_eq!(label("jw1_A"), "Right unit: A side");
+    assert_eq!(label("jw1_G_handle"), "Right unit: G handle");
+    let mut labels: Vec<&str> = objects.iter().map(|o| o.label.as_str()).collect();
+    let all = labels.len();
+    labels.sort();
+    labels.dedup();
+    assert_eq!(labels.len(), all, "{labels:?}");
     h.stop().await;
 }

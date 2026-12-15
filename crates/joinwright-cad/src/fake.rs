@@ -1282,27 +1282,35 @@ impl Cad for FakeCad {
                 report.boards += 1;
             }
             for fitting in &piece.fittings {
-                let (min, max) = match fitting.shape {
-                    FittingShape::Block(block) => {
-                        let [x, y, z] = block.origin;
-                        let [dx, dy, dz] = block.size;
-                        ([x, y, z], [x + dx, y + dy, z + dz])
+                let mut min = [f64::INFINITY; 3];
+                let mut max = [f64::NEG_INFINITY; 3];
+                for shape in &fitting.shapes {
+                    let (low, high) = match *shape {
+                        FittingShape::Block(block) => {
+                            let [x, y, z] = block.origin;
+                            let [dx, dy, dz] = block.size;
+                            ([x, y, z], [x + dx, y + dy, z + dz])
+                        }
+                        FittingShape::Cylinder {
+                            base,
+                            axis,
+                            radius,
+                            height,
+                        } => {
+                            let end: [f64; 3] = std::array::from_fn(|i| base[i] + axis[i] * height);
+                            let across: [f64; 3] =
+                                std::array::from_fn(|i| if axis[i] == 0.0 { radius } else { 0.0 });
+                            (
+                                std::array::from_fn(|i| base[i].min(end[i]) - across[i]),
+                                std::array::from_fn(|i| base[i].max(end[i]) + across[i]),
+                            )
+                        }
+                    };
+                    for i in 0..3 {
+                        min[i] = min[i].min(low[i]);
+                        max[i] = max[i].max(high[i]);
                     }
-                    FittingShape::Cylinder {
-                        base,
-                        axis,
-                        radius,
-                        height,
-                    } => {
-                        let end: [f64; 3] = std::array::from_fn(|i| base[i] + axis[i] * height);
-                        let across: [f64; 3] =
-                            std::array::from_fn(|i| if axis[i] == 0.0 { radius } else { 0.0 });
-                        (
-                            std::array::from_fn(|i| base[i].min(end[i]) - across[i]),
-                            std::array::from_fn(|i| base[i].max(end[i]) + across[i]),
-                        )
-                    }
-                };
+                }
                 let mut drawn = Object::new(
                     document.free_name(&fitting.key),
                     Some(&fitting.label),

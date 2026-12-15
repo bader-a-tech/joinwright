@@ -540,19 +540,34 @@ async fn fronts_and_fittings(
         )
     })?;
     for (key, label) in [
-        ("jw0_F", "F plinth"),
-        ("jw0_G", "G door"),
-        ("jw0_H", "H drawer front"),
-        ("jw0_I", "I drawer side"),
-        ("jw0_M", "M drawer bottom"),
-        ("jw0_G_handle", "G handle"),
-        ("jw0_H_handle", "H handle"),
-        ("jw1_C_leg1", "C leg 1"),
-        ("jw1_C_leg4", "C leg 4"),
+        ("jw0", "Base unit"),
+        ("jw0_A", "Base unit: A side"),
+        ("jw1_A", "Chest: A side"),
+        ("jw0_F", "Base unit: F plinth"),
+        ("jw0_G", "Base unit: G door"),
+        ("jw0_H", "Base unit: H drawer front"),
+        ("jw0_I", "Base unit: I drawer side"),
+        ("jw0_M", "Base unit: M drawer bottom"),
+        ("jw0_G_handle", "Base unit: G handle"),
+        ("jw0_H_handle", "Base unit: H handle"),
+        ("jw1_C_leg1", "Chest: C leg 1"),
+        ("jw1_C_leg4", "Chest: C leg 4"),
     ] {
-        let found = drawn.iter().find(|object| object["name"] == key);
+        let found = objects.iter().find(|object| object["name"] == key);
         ensure(found.is_some_and(|object| object["label"] == label), || {
             format!("{key} should be drawn as {label:?}, found {found:?}")
+        })?;
+    }
+    // FreeCAD adds "001" and on to a label another object already has. Every label
+    // carries its piece's name, so none should need it.
+    for object in &objects {
+        let label = object["label"].as_str().unwrap_or_default();
+        let tail = label.len() - label.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        ensure(tail < 3, || {
+            format!(
+                "FreeCAD renamed {} to {label:?}: two objects had the same label",
+                object["name"]
+            )
         })?;
     }
     for (key, volume) in boards.iter().chain(fittings) {

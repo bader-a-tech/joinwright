@@ -288,6 +288,7 @@ fn a_drawer_box_needs_height_room_and_width() {
             shelf: mm(760),
             low: tenth(7335),
             high: tenth(8385),
+            clearance: mm(5),
         }
     );
     let mut params = reference();
@@ -299,12 +300,29 @@ fn a_drawer_box_needs_height_room_and_width() {
             shelf: tenth(7785),
             low: tenth(7335),
             high: tenth(8385),
+            clearance: mm(5),
         }
     );
     // A shelf just under the box is fine.
     let mut params = reference();
     params.fixed_shelves = vec![mm(600)];
     assert!(build(&params).is_ok());
+
+    // A shelf must stay the box's 5 mm bottom clearance away from it. The box starts
+    // at 733.5, so an 18 mm shelf may come up to 710.5 and no further.
+    for (shelf, refused) in [(7155, true), (7110, true), (7105, false)] {
+        let mut params = reference();
+        params.fixed_shelves = vec![tenth(shelf)];
+        let result = build(&params);
+        assert_eq!(result.is_err(), refused, "shelf at {shelf}: {result:?}");
+        if let Err(error) = result {
+            assert!(
+                matches!(error, TemplateError::ShelfInDrawer { .. }),
+                "{error}"
+            );
+            assert!(error.to_string().contains("5 mm"), "{error}");
+        }
+    }
 
     // The box front must take two front screws 50 in from its ends, a pitch apart:
     // 132 mm. A 224 wide carcass leaves 224 - 36 - 25 - 32 = 131.
@@ -402,4 +420,20 @@ fn the_lowest_box_clears_the_bottom_connectors_in_the_sides() {
             .min(),
         Some(mm(123))
     );
+}
+
+#[test]
+fn a_catalog_without_runners_says_so() {
+    use joinwright_core::hardware::HardwareKind;
+    let mut catalog = Catalog::builtin();
+    catalog
+        .hardware
+        .retain(|h| !matches!(h.kind, HardwareKind::Runner(_)));
+    let error = Template::Carcass(reference())
+        .build(PieceId(0), "Unit", &catalog)
+        .unwrap_err();
+    assert_eq!(error, TemplateError::NoRunnersInCatalog);
+    let message = error.to_string();
+    assert!(message.contains("no drawer runners"), "{message}");
+    assert!(!message.contains("0 mm"), "{message}");
 }

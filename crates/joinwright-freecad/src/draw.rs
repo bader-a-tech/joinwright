@@ -186,17 +186,27 @@ fn draw_group(
         fail_on_purpose(drawn.boards)?;
     }
     for fitting in &group.fittings {
-        let shape = match fitting.shape {
-            FittingShape::Block(block) => make_box(app, part, &block)?,
-            FittingShape::Cylinder {
-                base,
-                axis,
-                radius,
-                height,
-            } => part.call_method1(
-                "makeCylinder",
-                (radius, height, vector(app, base)?, vector(app, axis)?),
-            )?,
+        // A fitting of several shapes, such as a handle bar on its posts, is one
+        // compound: they touch but don't overlap, so its volume is theirs added up.
+        let shapes = PyList::empty(py);
+        for shape in &fitting.shapes {
+            shapes.append(match *shape {
+                FittingShape::Block(block) => make_box(app, part, &block)?,
+                FittingShape::Cylinder {
+                    base,
+                    axis,
+                    radius,
+                    height,
+                } => part.call_method1(
+                    "makeCylinder",
+                    (radius, height, vector(app, base)?, vector(app, axis)?),
+                )?,
+            })?;
+        }
+        let shape = if shapes.len() == 1 {
+            shapes.get_item(0)?
+        } else {
+            part.call_method1("makeCompound", (shapes,))?
         };
         let object = doc.call_method1("addObject", ("Part::Feature", &fitting.key))?;
         object.setattr("Label", &fitting.label)?;

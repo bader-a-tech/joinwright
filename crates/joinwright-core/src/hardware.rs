@@ -105,7 +105,9 @@ pub struct RunnerSpec {
     pub min_box_height: Length,
 }
 
-/// A handle bolted through a front from behind.
+/// A handle bolted through a front from behind. The bolt must be no longer than the
+/// front's thickness plus the depth of the handle's threaded holes, or it bottoms out
+/// before the handle is tight; choose bolts to suit the fronts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandleSpec {

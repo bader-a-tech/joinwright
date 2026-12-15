@@ -44,9 +44,10 @@ pub struct Fronts {
     /// Catalog hinge for the doors. Leave it out for "hinge-110".
     #[serde(default)]
     pub hinge: Option<HardwareId>,
-    /// The sections from the bottom up, at least one. Sections with a height take it;
-    /// the others share what is left. If every section has a height, any space left
-    /// stays open above the top front.
+    /// Listed from the bottom up: the first section is the lowest front, the last the
+    /// highest. At least one. Sections with a height take it; the others share what is
+    /// left. If every section has a height, any space left stays open above the top
+    /// front.
     pub sections: Vec<Section>,
 }
 
@@ -392,7 +393,7 @@ fn drawer_box(
                 .clone()
                 .map(|(_, spec)| spec.length)
                 .min()
-                .unwrap_or(Length::ZERO);
+                .ok_or(TemplateError::NoRunnersInCatalog)?;
             let (id, spec) = runners
                 .filter(|(_, spec)| spec.length <= max)
                 .max_by_key(|(_, spec)| spec.length)
@@ -419,16 +420,19 @@ fn drawer_box(
             min,
         });
     }
+    // A shelf keeps the box's bottom clearance from it, above and below.
+    let clearance = rules.drawer_box_bottom_clearance;
     if let Some(&shelf) = inside
         .shelves
         .iter()
-        .find(|&&z| z < high && low < z + inside.board)
+        .find(|&&z| z < high + clearance && low < z + inside.board + clearance)
     {
         return Err(TemplateError::ShelfInDrawer {
             index,
             shelf,
             low,
             high,
+            clearance,
         });
     }
 

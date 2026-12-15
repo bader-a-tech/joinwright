@@ -27,7 +27,7 @@ const INSTRUCTIONS: &str = "Joinwright drives FreeCAD. Start with list_documents
 Everything is in millimeters, and angles are in degrees. \
 Each change is one step in FreeCAD's undo history, so undo takes back exactly one call, and a refused call changes nothing: its error has a code and says what to fix. If a call times out, read the document (list_objects or get_design) before trying it again, because it may have been done. \
 For furniture (cabinets, bookcases, wardrobes) use the furniture tools, which build exact boards with every hole and groove and check the design: call get_catalog for the material, edge band and hardware ids, then add_carcass, and change a piece with update_carcass using the piece id it returns. \
-A carcass can stand on a plinth or legs (`base`) and carry `fronts`: doors on cup hinges and drawers on runners, laid out from the bottom up, with a catalog handle on every front if you name one. \
+A carcass can stand on a plinth or legs (`base`) and carry `fronts`: doors on cup hinges and drawers on runners, with a catalog handle on every front if you name one. Its `sections` are listed from the bottom up: the first section is the lowest front, the last the highest. \
 A kept change can come back with `warnings`, such as a shelf that sags or a door too wide; they don't stop the change, but tell the user and offer the fix the message gives. \
 The design is kept in the document and saved with it; get_design shows every part, get_cut_list and get_hardware_list say what to cut and buy, and export_project and import_project move a design between documents. \
 Change furniture only with the furniture tools, never by editing its boards. \

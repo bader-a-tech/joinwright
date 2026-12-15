@@ -69,7 +69,7 @@ fn every_board_becomes_one_solid_with_a_readable_label() {
     assert_eq!(group.solids.len(), engine.pieces()[0].parts.len());
     let side = &group.solids[0];
     assert_eq!(side.key, "jw0_A");
-    assert_eq!(side.label, "A side");
+    assert_eq!(side.label, "Bookcase 1: A side");
     assert_eq!(side.role, Role::Side);
     assert_all_close(side.block.size, [18.0, 300.0, 2000.0]);
     let shelf = group
@@ -345,35 +345,53 @@ fn handles_are_bars_standing_in_front_of_their_fronts() {
     assert_eq!(
         fittings,
         vec![
-            ("jw0_G_handle", "G handle", DARK_GREY),
-            ("jw0_H_handle", "H handle", DARK_GREY)
+            ("jw0_G_handle", "Unit: G handle", DARK_GREY),
+            ("jw0_H_handle", "Unit: H handle", DARK_GREY)
         ]
     );
     // The door's bar stands up 16 past its holes at 547.5 and 675.5, 30 in front of
     // the door's face at -18; the drawer's lies across, past its holes at 236 and 364.
-    let blocks: Vec<([f64; 3], [f64; 3])> = group
+    // An 8 mm post at each hole holds the bar off the face.
+    let blocks: Vec<Vec<([f64; 3], [f64; 3])>> = group
         .fittings
         .iter()
-        .map(|f| match f.shape {
-            FittingShape::Block(block) => (block.origin, block.size),
-            FittingShape::Cylinder { .. } => panic!("a handle is a bar: {f:?}"),
+        .map(|f| {
+            f.shapes
+                .iter()
+                .map(|shape| match shape {
+                    FittingShape::Block(block) => (block.origin, block.size),
+                    FittingShape::Cylinder { .. } => panic!("a handle is blocks: {f:?}"),
+                })
+                .collect()
         })
         .collect();
+    let post = [8.0, 18.0, 8.0];
     assert_eq!(
         blocks,
         vec![
-            ([542.5, -48.0, 531.5], [12.0, 12.0, 160.0]),
-            ([220.0, -48.0, 792.5], [160.0, 12.0, 12.0])
+            vec![
+                ([542.5, -48.0, 531.5], [12.0, 12.0, 160.0]),
+                ([544.5, -36.0, 543.5], post),
+                ([544.5, -36.0, 671.5], post),
+            ],
+            vec![
+                ([220.0, -48.0, 792.5], [160.0, 12.0, 12.0]),
+                ([232.0, -36.0, 794.5], post),
+                ([360.0, -36.0, 794.5], post),
+            ],
         ]
     );
-    assert_close(group.fittings[0].volume(), 12.0 * 12.0 * 160.0);
+    assert_close(
+        group.fittings[0].volume(),
+        12.0 * 12.0 * 160.0 + 2.0 * 8.0 * 18.0 * 8.0,
+    );
 
     // Door and drawer fronts, drawer boxes, plinth and back each get their color.
     let color = |label: &str| {
         group
             .solids
             .iter()
-            .find(|s| s.label.starts_with(&format!("{label} ")))
+            .find(|s| s.label.starts_with(&format!("Unit: {label} ")))
             .unwrap()
             .color
     };
@@ -394,27 +412,53 @@ fn legs_are_cylinders_under_their_screws() {
         .fittings
         .iter()
         .filter(|f| f.label.contains("leg"))
-        .map(|f| match f.shape {
-            FittingShape::Cylinder {
-                base,
-                axis,
-                radius,
-                height,
-            } => {
+        .map(|f| match f.shapes[..] {
+            [
+                FittingShape::Cylinder {
+                    base,
+                    axis,
+                    radius,
+                    height,
+                },
+            ] => {
                 assert_eq!(axis, [0.0, 0.0, 1.0]);
                 assert_eq!(f.color, DARK_GREY);
                 (f.key.as_str(), f.label.as_str(), base, radius, height)
             }
-            FittingShape::Block(_) => panic!("a leg is a cylinder: {f:?}"),
+            _ => panic!("a leg is one cylinder: {f:?}"),
         })
         .collect();
     assert_eq!(
         legs,
         vec![
-            ("jw0_C_leg1", "C leg 1", [78.0, 60.0, 0.0], 15.0, 100.0),
-            ("jw0_C_leg2", "C leg 2", [722.0, 60.0, 0.0], 15.0, 100.0),
-            ("jw0_C_leg3", "C leg 3", [78.0, 390.0, 0.0], 15.0, 100.0),
-            ("jw0_C_leg4", "C leg 4", [722.0, 390.0, 0.0], 15.0, 100.0),
+            (
+                "jw0_C_leg1",
+                "Unit: C leg 1",
+                [78.0, 60.0, 0.0],
+                15.0,
+                100.0
+            ),
+            (
+                "jw0_C_leg2",
+                "Unit: C leg 2",
+                [722.0, 60.0, 0.0],
+                15.0,
+                100.0
+            ),
+            (
+                "jw0_C_leg3",
+                "Unit: C leg 3",
+                [78.0, 390.0, 0.0],
+                15.0,
+                100.0
+            ),
+            (
+                "jw0_C_leg4",
+                "Unit: C leg 4",
+                [722.0, 390.0, 0.0],
+                15.0,
+                100.0
+            ),
         ]
     );
     // And a handle on each of the four drawers.
@@ -426,7 +470,7 @@ fn a_fingerprint_changes_with_the_fittings() {
     let engine = furniture(true);
     let scene = build(engine.pieces(), engine.catalog());
     let mut moved = scene.groups[0].clone();
-    if let FittingShape::Block(block) = &mut moved.fittings[0].shape {
+    if let FittingShape::Block(block) = &mut moved.fittings[0].shapes[0] {
         block.origin[2] += 1.0;
     }
     assert_ne!(moved.fingerprint(), scene.groups[0].fingerprint());
