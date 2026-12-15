@@ -422,6 +422,7 @@ async fn steps(
     })?;
     report.push("saved, closed and opened again, get_design returns the same bookcase".to_string());
     fronts_and_fittings(s, furniture, &mut report).await?;
+    placement(s, &mut report).await?;
 
     // How long carcasses take as a design grows.
     let many = s.ok("new_document", json!({ "name": "Many" })).await?["name"]
@@ -813,5 +814,158 @@ async fn guard_the_users_work(
     })?;
 
     report.push("a change that would break another object, any change while the user edits, and undoing the user's own step are refused; a failed export keeps the old file; deleting a cut or extrusion shows its inputs and removes its helpers; Python output is cut at 64 KiB with standard error".to_string());
+    Ok(())
+}
+
+/// A wall unit: a 600 wide, 720 high and 330 deep carcass with one door whose handle
+/// sits near the bottom.
+fn wall_unit() -> Value {
+    let mut unit = kitchen_unit();
+    unit["height"] = json!(720);
+    unit["depth"] = json!(330);
+    unit["base"] = Value::Null;
+    unit["fronts"]["handle_at"] = json!("bottom");
+    unit["fronts"]["sections"] = json!([{ "type": "door", "doors": { "hinged": "right" } }]);
+    unit
+}
+
+/// The box FreeCAD's own bounding boxes give for a piece's boards, its handles and legs
+/// left out: `(min, max)` in millimeters.
+async fn drawn_bounds(s: &Session, doc: &str, piece: &str) -> Result<([f64; 3], [f64; 3]), String> {
+    let prefix = format!("{piece}_");
+    let mut low = [f64::INFINITY; 3];
+    let mut high = [f64::NEG_INFINITY; 3];
+    for object in s.names(doc).await? {
+        let name = object["name"].as_str().unwrap_or_default();
+        let Some(label) = name.strip_prefix(&prefix) else {
+            continue;
+        };
+        if label.contains('_') {
+            continue;
+        }
+        for (i, axis) in ["x", "y", "z"].iter().enumerate() {
+            let min = object["bounds"]["min"][axis].as_f64();
+            let max = object["bounds"]["max"][axis].as_f64();
+            let (Some(min), Some(max)) = (min, max) else {
+                return Err(format!("{name} has no bounds: {object}"));
+            };
+            low[i] = low[i].min(min);
+            high[i] = high[i].max(max);
+        }
+    }
+    Ok((low, high))
+}
+
+/// Lengths as get_design writes them, in millimeters.
+fn corner(value: &Value) -> [f64; 3] {
+    ["x", "y", "z"].map(|axis| {
+        value[axis]
+            .as_str()
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(f64::NAN)
+    })
+}
+
+/// A kitchen run laid out in a room whose back wall is the line y 0 and whose left wall
+/// is the line x 0: a unit turned a quarter into the corner on the left wall, two units
+/// touching side by side against the back wall past a 50 mm filler, and a wall unit
+/// above the first of them. Each piece must stand in FreeCAD where get_design says it
+/// does, and moving one must redraw only that one.
+async fn placement(s: &Session, report: &mut Vec<String>) -> Result<(), String> {
+    let doc = s.ok("new_document", json!({ "name": "Room" })).await?["name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    // (name, carcass, x, y, z, rotation, world bounds min and max)
+    let run = [
+        (
+            "Corner unit",
+            kitchen_unit(),
+            560,
+            -600,
+            0,
+            1,
+            [0.0, -600.0, 0.0],
+            [578.0, 0.0, 870.0],
+        ),
+        (
+            "Base unit 1",
+            kitchen_unit(),
+            628,
+            -560,
+            0,
+            0,
+            [628.0, -578.0, 0.0],
+            [1228.0, 0.0, 870.0],
+        ),
+        (
+            "Base unit 2",
+            kitchen_unit(),
+            1228,
+            -560,
+            0,
+            0,
+            [1228.0, -578.0, 0.0],
+            [1828.0, 0.0, 870.0],
+        ),
+        (
+            "Wall unit",
+            wall_unit(),
+            628,
+            -330,
+            1450,
+            0,
+            [628.0, -348.0, 1450.0],
+            [1228.0, 0.0, 2170.0],
+        ),
+    ];
+    for (index, (name, carcass, x, y, z, rotation, low, high)) in run.iter().enumerate() {
+        let added = s
+            .ok(
+                "add_carcass",
+                json!({
+                    "document": doc, "name": name, "carcass": carcass,
+                    "placement": { "x": x, "y": y, "z": z, "rotation": rotation }
+                }),
+            )
+            .await?;
+        ensure(added["warnings"] == json!([]), || {
+            format!("{name} came back with warnings: {added}")
+        })?;
+        let design = s.ok("get_design", json!({ "document": doc })).await?;
+        let bounds = &design["pieces"][index]["world_bounds"];
+        let (min, max) = (corner(&bounds["min"]), corner(&bounds["max"]));
+        ensure(min == *low && max == *high, || {
+            format!("get_design puts {name} at {bounds}, not {low:?} to {high:?}")
+        })?;
+        let (drawn_low, drawn_high) = drawn_bounds(s, &doc, &format!("jw{index}")).await?;
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 0.01);
+        ensure(near(drawn_low, *low) && near(drawn_high, *high), || {
+            format!(
+                "FreeCAD draws {name}'s boards from {drawn_low:?} to {drawn_high:?}, not {low:?} to {high:?}"
+            )
+        })?;
+    }
+    // Moving one unit redraws it and keeps the other three as they were.
+    let started = Instant::now();
+    let moved = s
+        .ok(
+            "place_piece",
+            json!({ "document": doc, "piece_id": 2, "x": 1300, "y": -560, "z": 0 }),
+        )
+        .await?;
+    let took = started.elapsed();
+    ensure(
+        moved["drawn"]["pieces"] == 1 && moved["drawn"]["kept"] == 3,
+        || format!("moving one unit should redraw only it: {moved}"),
+    )?;
+    let (low, _) = drawn_bounds(s, &doc, "jw2").await?;
+    ensure((low[0] - 1300.0).abs() < 0.01, || {
+        format!("Base unit 2 should now start at x 1300, not {}", low[0])
+    })?;
+    report.push(format!(
+        "a kitchen run placed in a room (a unit turned into the corner, two units side by side, a wall unit above) is drawn where get_design says; place_piece moved one unit in {:.0} ms, redrawing it and keeping the other three",
+        millis(took)
+    ));
     Ok(())
 }

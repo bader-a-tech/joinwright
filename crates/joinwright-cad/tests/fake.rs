@@ -561,6 +561,7 @@ fn bookcase() -> (String, Scene) {
         .apply(Command::AddPiece {
             name: "Bookcase".to_string(),
             template: Template::Carcass(params),
+            placement: None,
         })
         .unwrap();
     (

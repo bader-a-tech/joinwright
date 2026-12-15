@@ -100,6 +100,7 @@ mod tests {
             name: "Test".to_string(),
             parts: vec![side, back, shelf],
             connections: vec![joint(0, 0, 1), joint(1, 0, 2)],
+            placement: None,
         }
     }
 

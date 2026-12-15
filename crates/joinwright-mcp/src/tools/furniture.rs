@@ -7,9 +7,10 @@
 use crate::{Checked, JoinwrightServer, views};
 use joinwright_cad::{Cad, CadExt};
 use joinwright_core::catalog::Catalog;
-use joinwright_core::piece::PieceId;
+use joinwright_core::piece::{PieceId, Placement};
 use joinwright_core::project::Project;
 use joinwright_core::template::{CarcassParams, Template};
+use joinwright_core::units::Length;
 use joinwright_engine::{Applied, Command, Engine, Rejection};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -39,6 +40,35 @@ struct AddCarcassArgs {
     /// The carcass to build. Lengths are millimeters, as numbers or decimal strings.
     /// Material, edge band and hardware ids come from get_catalog.
     carcass: CarcassParams,
+    /// Where the carcass stands in the room: `x`, `y` and `z` of its front left bottom
+    /// corner in millimeters and `rotation` in quarter turns, exactly as place_piece
+    /// takes them. Leave it out to have it stand in a row beside the placed pieces.
+    #[serde(default)]
+    placement: Option<Placement>,
+}
+
+/// Arguments of `place_piece`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PlacePieceArgs {
+    #[schemars(description = DOCUMENT)]
+    document: String,
+    /// The id of the piece to place, as get_design shows it.
+    piece_id: u32,
+    /// Where the piece's front left bottom corner stands along the room's x axis, in
+    /// millimeters, within 100000 of 0. Leave out x, y and z together to take the
+    /// placement away.
+    x: Option<Length>,
+    /// Where that corner stands along the room's y axis, which runs from the front
+    /// toward the back, in millimeters, within 100000 of 0.
+    y: Option<Length>,
+    /// The height of that corner above the floor in millimeters: 0 for a piece standing
+    /// on the floor, the height of its underside for a wall unit.
+    z: Option<Length>,
+    /// Quarter turns counterclockwise seen from above, about that corner, from 0 to 3.
+    /// 0, the default, leaves the fronts facing -y; 1 turns them to face +x, 2 to
+    /// face +y and 3 to face -x.
+    rotation: Option<u8>,
 }
 
 /// Arguments of `update_carcass`.
@@ -230,6 +260,7 @@ impl JoinwrightServer {
             engine.apply(Command::AddPiece {
                 name: args.name,
                 template: Template::Carcass(args.carcass),
+                placement: args.placement,
             })
         })
         .await
@@ -316,7 +347,51 @@ impl JoinwrightServer {
     }
 
     #[tool(
-        description = "The whole furniture design in a FreeCAD document: every piece with its id, name, template parameters exactly as stored, and every part with its label, role, material, size and position in millimeters, and its banded edges. Read this before update_carcass to get the parameters to change, and after changes to see the result. A document with no furniture has no pieces.",
+        description = "Stand a piece where it goes in the room, so FreeCAD shows it there. `x`, `y` and `z` are where its origin stands, in millimeters: the origin is the front left bottom corner of the carcass, on the floor under the front edge of its left side, with doors and drawer fronts standing in front of it. The room's axes are +x to the right along the front, +y from the front toward the back, and +z up. `rotation` turns the piece about that corner in quarter turns counterclockwise seen from above, before it moves: 0 leaves its fronts facing -y, 1 turns them to face +x, 2 to face +y and 3 to face -x. A piece placed nowhere stands in a row to the right of the placed ones. Leave out x, y, z and rotation to take a placement away. Moving a piece changes none of its parts, so the cut list and hardware list stay the same, and other pieces never move with it. Pieces whose boards overlap get a PIECES_OVERLAP warning; units side by side should touch, not overlap. get_design shows each piece's placement and `world_bounds`, the box its boards fill in the room. Each call is one undo step. If the call times out, call get_design before trying again, because the change may have been made.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn place_piece(
+        &self,
+        Parameters(Checked(args)): Parameters<Checked<PlacePieceArgs>>,
+    ) -> CallToolResult {
+        let args = match args {
+            Ok(args) => args,
+            Err(error) => return views::invalid_arguments(&error),
+        };
+        let placement = match (args.x, args.y, args.z, args.rotation) {
+            (Some(x), Some(y), Some(z), rotation) => Some(Placement {
+                x,
+                y,
+                z,
+                rotation: rotation.unwrap_or(0),
+            }),
+            (None, None, None, None) => None,
+            _ => {
+                return views::invalid_arguments(
+                    "give all of x, y, z (and rotation if the piece turns) to place the piece, or none of x, y, z and rotation to take its placement away",
+                );
+            }
+        };
+        let title = match placement {
+            Some(_) => format!("Place piece {}", args.piece_id),
+            None => format!("Unplace piece {}", args.piece_id),
+        };
+        self.change(args.document, title, Start::Stored, move |engine| {
+            engine.apply(Command::PlacePiece {
+                piece: PieceId(args.piece_id),
+                placement,
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "The whole furniture design in a FreeCAD document: every piece with its id, name, template parameters exactly as stored, its `placement` in the room (null for a piece standing in the row of unplaced pieces) and `world_bounds`, the box its boards fill in the room, and every part with its label, role, material, size and position in millimeters in the piece's own frame, and its banded edges. Read this before update_carcass to get the parameters to change, and after changes to see the result. A document with no furniture has no pieces.",
         annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_design(

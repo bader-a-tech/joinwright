@@ -370,6 +370,7 @@ mod tests {
                 features,
             }],
             connections: Vec::new(),
+            placement: None,
         }
     }
 

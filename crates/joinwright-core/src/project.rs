@@ -1,7 +1,7 @@
 //! The project file: decisions only. Parts are regenerated from templates on load.
 
 use crate::catalog::Catalog;
-use crate::piece::{Piece, PieceId};
+use crate::piece::{Piece, PieceId, Placement};
 use crate::template::{Template, TemplateError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -16,6 +16,10 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub struct PieceSpec {
     pub id: PieceId,
     pub name: String,
+    /// Where the piece stands in the room, if the design says. Left out of the file when
+    /// it has none, so files without placements read and write as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Placement>,
     #[serde(flatten)]
     pub template: Template,
 }
@@ -108,6 +112,10 @@ impl Project {
             .map(|spec| {
                 spec.template
                     .build(spec.id, &spec.name, catalog)
+                    .map(|piece| Piece {
+                        placement: spec.placement,
+                        ..piece
+                    })
                     .map_err(|source| ProjectError::Template {
                         id: spec.id,
                         piece: spec.name.clone(),

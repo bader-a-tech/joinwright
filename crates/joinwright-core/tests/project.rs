@@ -1,7 +1,7 @@
 use joinwright_core::catalog::Catalog;
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::MaterialId;
-use joinwright_core::piece::PieceId;
+use joinwright_core::piece::{PieceId, Placement};
 use joinwright_core::project::{PieceSpec, Project, ProjectError, SCHEMA_VERSION};
 use joinwright_core::template::{BackStyle, CarcassParams, Connector, Template, TopBottomStyle};
 use joinwright_core::units::Length;
@@ -12,6 +12,7 @@ fn project_with_one_bookcase() -> Project {
     project.pieces.push(PieceSpec {
         id: PieceId(0),
         name: "Bookcase".to_string(),
+        placement: None,
         template: Template::Carcass(CarcassParams {
             width: Length::mm(800),
             height: Length::mm(2000),
@@ -175,4 +176,33 @@ fn resolves_a_project_made_with_a_compatible_catalog() {
     project.catalog_version = "2026.11.0".to_string();
     let pieces = project.resolve(&Catalog::builtin()).unwrap();
     assert_eq!(pieces[0].parts.len(), 6);
+}
+
+#[test]
+fn a_piece_without_a_placement_is_written_without_one() {
+    let json: serde_json::Value =
+        serde_json::from_str(&project_with_one_bookcase().to_json()).unwrap();
+    assert!(json["pieces"][0].get("placement").is_none(), "{json}");
+}
+
+#[test]
+fn a_placement_is_kept_beside_the_template_and_given_to_the_built_piece() {
+    let mut project = project_with_one_bookcase();
+    let placement = Placement {
+        x: Length::mm(2400),
+        y: Length::mm(-300),
+        z: Length::mm(1450),
+        rotation: 2,
+    };
+    project.pieces[0].placement = Some(placement);
+    let json: serde_json::Value = serde_json::from_str(&project.to_json()).unwrap();
+    assert_eq!(
+        json["pieces"][0]["placement"],
+        serde_json::json!({ "x": "2400", "y": "-300", "z": "1450", "rotation": 2 })
+    );
+    assert_eq!(json["pieces"][0]["template"], "carcass");
+    let back = Project::from_json(&project.to_json()).unwrap();
+    assert_eq!(back, project);
+    let pieces = back.resolve(&Catalog::builtin()).unwrap();
+    assert_eq!(pieces[0].placement, Some(placement));
 }

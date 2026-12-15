@@ -1,10 +1,10 @@
 //! The JSON shapes tools return.
 
 use joinwright_cad::{CadError, CadErrorKind, DrawReport};
-use joinwright_core::geometry::{Direction, Vec3};
+use joinwright_core::geometry::{Aabb, Direction, Vec3};
 use joinwright_core::material::MaterialId;
 use joinwright_core::part::{Part, Role};
-use joinwright_core::piece::PieceId;
+use joinwright_core::piece::{PieceId, Placement};
 use joinwright_core::project::{Project, ProjectError};
 use joinwright_core::template::{CarcassParams, Template};
 use joinwright_engine::{Applied, Engine, Rejection};
@@ -180,6 +180,11 @@ pub(crate) struct Design<'a> {
 struct PieceView<'a> {
     id: PieceId,
     name: &'a str,
+    /// Where the piece stands in the room, or `null` when it stands in the row of
+    /// unplaced pieces.
+    placement: Option<&'a Placement>,
+    /// The box the piece's boards fill in the room, where FreeCAD draws them.
+    world_bounds: Option<Aabb>,
     #[serde(flatten)]
     template: TemplateView<'a>,
     parts: Vec<PartView<'a>>,
@@ -198,7 +203,8 @@ struct PartView<'a> {
     role: Role,
     material: &'a MaterialId,
     size: Vec3,
-    /// The corner nearest the piece's origin.
+    /// The corner nearest the piece's origin, in the piece's own frame, before its
+    /// placement.
     position: Vec3,
     /// The faces whose edges are banded.
     edge_banding: Vec<Direction>,
@@ -206,19 +212,26 @@ struct PartView<'a> {
 
 pub(crate) fn design<'a>(document: &'a str, engine: &'a Engine) -> Design<'a> {
     let project = engine.project();
+    let built = engine.pieces();
+    let places = joinwright_scene::layout(built);
     let pieces = project
         .pieces
         .iter()
         .map(|spec| {
-            let parts = engine
-                .pieces()
+            let found = built
                 .iter()
-                .find(|piece| piece.id == spec.id)
-                .map(|piece| piece.parts.iter().map(part).collect())
+                .zip(&places)
+                .find(|(piece, _)| piece.id == spec.id);
+            let parts = found
+                .map(|(piece, _)| piece.parts.iter().map(part).collect())
                 .unwrap_or_default();
+            let world_bounds =
+                found.and_then(|(piece, place)| piece.bounds().map(|bounds| place.aabb(&bounds)));
             PieceView {
                 id: spec.id,
                 name: &spec.name,
+                placement: spec.placement.as_ref(),
+                world_bounds,
                 template: match &spec.template {
                     Template::Carcass(carcass) => TemplateView::Carcass { carcass },
                 },

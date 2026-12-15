@@ -150,6 +150,7 @@ fn sample_pieces() -> Result<Vec<Piece>, String> {
         .apply(Command::AddPiece {
             name: "Bookcase".to_string(),
             template: Template::Carcass(bookcase()),
+            placement: None,
         })
         .map_err(|e| e.to_string())?;
     Ok(engine.pieces().to_vec())
@@ -211,6 +212,7 @@ fn sample_furniture() -> Result<Engine, String> {
             .apply(Command::AddPiece {
                 name: name.to_string(),
                 template: Template::Carcass(params),
+                placement: None,
             })
             .map_err(|e| e.to_string())?;
     }

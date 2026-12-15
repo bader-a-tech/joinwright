@@ -177,6 +177,7 @@ mod tests {
             name: "Test".to_string(),
             parts,
             connections: Vec::new(),
+            placement: None,
         }
     }
 

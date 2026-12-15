@@ -30,6 +30,7 @@ fn board(x: i64, features: Vec<Feature>) -> Piece {
             features,
         }],
         connections: Vec::new(),
+        placement: None,
     }
 }
 
@@ -325,6 +326,7 @@ fn furniture(kitchen: bool) -> Engine {
         .apply(joinwright_engine::Command::AddPiece {
             name: "Unit".to_string(),
             template: Template::Carcass(params),
+            placement: None,
         })
         .expect("the reference furniture is valid");
     engine

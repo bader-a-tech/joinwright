@@ -8,7 +8,7 @@ pub use changes::{Aspect, Change, ChangeKind};
 
 use joinwright_check::{Code, Issue, Report, validate};
 use joinwright_core::catalog::Catalog;
-use joinwright_core::piece::{Piece, PieceId};
+use joinwright_core::piece::{Piece, PieceId, Placement};
 use joinwright_core::project::{PieceSpec, Project, SCHEMA_VERSION};
 use joinwright_core::template::{Template, TemplateError};
 use joinwright_joinery::{JoineryError, compile};
@@ -34,14 +34,25 @@ const SHOWN_ISSUES: usize = 10;
 /// A change to the design.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Adds a piece built from `template`. The engine picks its id.
-    AddPiece { name: String, template: Template },
+    /// Adds a piece built from `template`, standing at `placement` if there is one. The
+    /// engine picks its id.
+    AddPiece {
+        name: String,
+        template: Template,
+        placement: Option<Placement>,
+    },
     /// Gives a piece new template parameters.
     UpdatePiece { piece: PieceId, template: Template },
     /// Gives a piece a new name.
     RenamePiece { piece: PieceId, name: String },
     /// Takes a piece out of the project.
     RemovePiece { piece: PieceId },
+    /// Stands a piece where `placement` says in the room, or with `None` takes its
+    /// placement away. Its parts, and so the cut and hardware lists, don't change.
+    PlacePiece {
+        piece: PieceId,
+        placement: Option<Placement>,
+    },
 }
 
 /// What a kept change did.
@@ -99,6 +110,12 @@ pub enum Rejection {
     NothingToUndo,
     #[error("there is nothing to redo")]
     NothingToRedo,
+    #[error("piece {} {piece:?}: placement {problem}", .id.0)]
+    BadPlacement {
+        id: PieceId,
+        piece: String,
+        problem: String,
+    },
 }
 
 impl Rejection {
@@ -121,6 +138,7 @@ impl Rejection {
             Rejection::Invalid(_) => "INVALID_DESIGN",
             Rejection::NothingToUndo => "NOTHING_TO_UNDO",
             Rejection::NothingToRedo => "NOTHING_TO_REDO",
+            Rejection::BadPlacement { .. } => "BAD_PLACEMENT",
         }
     }
 }
@@ -354,9 +372,18 @@ fn edit(
     next_id: u64,
 ) -> Result<Option<PieceId>, Rejection> {
     match command {
-        Command::AddPiece { name, template } => {
+        Command::AddPiece {
+            name,
+            template,
+            placement,
+        } => {
             let id = PieceId(u32::try_from(next_id).map_err(|_| Rejection::TooManyPieces)?);
-            project.pieces.push(PieceSpec { id, name, template });
+            project.pieces.push(PieceSpec {
+                id,
+                name,
+                placement,
+                template,
+            });
             Ok(Some(id))
         }
         Command::UpdatePiece { piece, template } => {
@@ -365,6 +392,10 @@ fn edit(
         }
         Command::RenamePiece { piece, name } => {
             spec(project, piece)?.name = name;
+            Ok(None)
+        }
+        Command::PlacePiece { piece, placement } => {
+            spec(project, piece)?.placement = placement;
             Ok(None)
         }
         Command::RemovePiece { piece } => {
@@ -386,8 +417,8 @@ fn spec(project: &mut Project, id: PieceId) -> Result<&mut PieceSpec, Rejection>
         .ok_or(Rejection::UnknownPiece(id))
 }
 
-/// The limits and rules on the project as a whole: how many pieces, unique ids, and
-/// names that are present, short enough and not shared.
+/// The limits and rules on the project as a whole: how many pieces, unique ids, names
+/// that are present, short enough and not shared, and placements within the room.
 fn check_project(project: &Project) -> Result<(), Rejection> {
     let count = project.pieces.len();
     if count > PIECE_LIMIT {
@@ -415,6 +446,13 @@ fn check_project(project: &Project) -> Result<(), Rejection> {
         if !names.insert(spec.name.as_str()) {
             return Err(Rejection::NameTaken(spec.name.clone()));
         }
+        if let Some(problem) = spec.placement.and_then(|placement| placement.problem()) {
+            return Err(Rejection::BadPlacement {
+                id: spec.id,
+                piece: spec.name.clone(),
+                problem,
+            });
+        }
     }
     Ok(())
 }
@@ -431,11 +469,12 @@ fn evaluate(project: &Project, catalog: &Catalog) -> Result<(Vec<Piece>, Report)
                 piece: spec.name.clone(),
                 error,
             })?;
-        let compiled = compile(&built, catalog).map_err(|error| Rejection::Joinery {
+        let mut compiled = compile(&built, catalog).map_err(|error| Rejection::Joinery {
             id: spec.id,
             piece: spec.name.clone(),
             error,
         })?;
+        compiled.placement = spec.placement;
         pieces.push(compiled);
     }
     let report = check(&pieces, catalog)?;
@@ -509,6 +548,7 @@ mod tests {
             .apply(Command::AddPiece {
                 name: "Bookcase".to_string(),
                 template: bookcase(),
+                placement: None,
             })
             .unwrap();
         let Template::Carcass(mut params) = bookcase();
@@ -709,6 +749,14 @@ mod tests {
             (Rejection::Invalid(Report::default()), "INVALID_DESIGN"),
             (Rejection::NothingToUndo, "NOTHING_TO_UNDO"),
             (Rejection::NothingToRedo, "NOTHING_TO_REDO"),
+            (
+                Rejection::BadPlacement {
+                    id: PieceId(0),
+                    piece: "Hall".to_string(),
+                    problem: "x".to_string(),
+                },
+                "BAD_PLACEMENT",
+            ),
         ];
         // Fails to compile when a variant is added, so it gets a line above too.
         fn listed(rejection: &Rejection) {
@@ -727,11 +775,12 @@ mod tests {
                 | Rejection::Joinery { .. }
                 | Rejection::Invalid(_)
                 | Rejection::NothingToUndo
-                | Rejection::NothingToRedo => {}
+                | Rejection::NothingToRedo
+                | Rejection::BadPlacement { .. } => {}
             }
         }
         // A new variant must be added to the list above, not only to the match.
-        assert_eq!(all.len(), 15, "list every Rejection variant once");
+        assert_eq!(all.len(), 16, "list every Rejection variant once");
         let mut seen = BTreeSet::new();
         for (rejection, code) in &all {
             listed(rejection);

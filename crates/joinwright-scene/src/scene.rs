@@ -8,12 +8,12 @@ use joinwright_core::feature::{Feature, Hole, HoleKind};
 use joinwright_core::geometry::{Aabb, Axis, Direction, Vec3};
 use joinwright_core::hardware::HardwareKind;
 use joinwright_core::part::{Part, Role};
-use joinwright_core::piece::Piece;
+use joinwright_core::piece::{Piece, Placement};
 use joinwright_core::units::Length;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-/// Space between pieces laid out side by side.
+/// Space between unplaced pieces laid out side by side.
 pub const PIECE_GAP: Length = Length::mm(300);
 
 /// `PIECE_GAP` in millimeters.
@@ -257,37 +257,65 @@ pub struct Scene {
     pub groups: Vec<Group>,
 }
 
-/// Builds the scene for a design. Each piece is moved along X so the pieces stand side
-/// by side, `PIECE_GAP` apart, in the order the engine keeps them. Moving is only for
-/// showing them; the design itself is untouched. Fittings take their sizes from
-/// `catalog`.
+/// Builds the scene for a design. A placed piece is drawn where its placement puts it.
+/// The unplaced pieces are moved along X so they stand side by side, `PIECE_GAP` apart,
+/// in the order the engine keeps them, starting `PIECE_GAP` to the right of every placed
+/// piece. Moving is only for showing them; the design itself is untouched. Fittings
+/// take their sizes from `catalog`.
 ///
 /// The pieces must come from the engine, which has validated them: unique part labels
 /// within a piece and sizes far from overflow are taken as given here.
 pub fn build(pieces: &[Piece], catalog: &Catalog) -> Scene {
-    let mut groups = Vec::new();
-    let mut next_x = Length::ZERO;
-    for piece in pieces {
-        let Some(bounds) = piece.bounds() else {
-            continue;
-        };
-        let shift = next_x - bounds.min.x;
-        groups.push(Group {
+    let groups = pieces
+        .iter()
+        .zip(layout(pieces))
+        .filter(|(piece, _)| !piece.parts.is_empty())
+        .map(|(piece, place)| Group {
             key: format!("jw{}", piece.id.0),
             name: piece.name.clone(),
             solids: piece
                 .parts
                 .iter()
-                .map(|part| solid(piece, part, shift))
+                .map(|part| solid(piece, part, place))
                 .collect(),
-            fittings: fittings(piece, catalog, shift),
-        });
-        next_x += bounds.extent(Axis::X) + PIECE_GAP;
-    }
+            fittings: fittings(piece, catalog, place),
+        })
+        .collect();
     Scene { groups }
 }
 
-fn solid(piece: &Piece, part: &Part, shift: Length) -> Solid {
+/// Where [`build`] draws each piece, in the engine's piece order: a placed piece's own
+/// placement, and for an unplaced piece the move along X that stands it in the row.
+/// Placed pieces never move when other pieces change; the row moves with the placed
+/// pieces' right hand end.
+pub fn layout(pieces: &[Piece]) -> Vec<Placement> {
+    let mut next_x = pieces
+        .iter()
+        .filter(|piece| piece.placement.is_some())
+        .filter_map(Piece::world_bounds)
+        .map(|bounds| bounds.max.x + PIECE_GAP)
+        .max()
+        .unwrap_or(Length::ZERO);
+    pieces
+        .iter()
+        .map(|piece| {
+            if let Some(placement) = piece.placement {
+                return placement;
+            }
+            let Some(bounds) = piece.bounds() else {
+                return Placement::default();
+            };
+            let place = Placement {
+                x: next_x - bounds.min.x,
+                ..Placement::default()
+            };
+            next_x += bounds.extent(Axis::X) + PIECE_GAP;
+            place
+        })
+        .collect()
+}
+
+fn solid(piece: &Piece, part: &Part, place: Placement) -> Solid {
     let cuts = part
         .features
         .iter()
@@ -297,14 +325,14 @@ fn solid(piece: &Piece, part: &Part, shift: Length) -> Solid {
                 let start = hole.entry.moved(back, OVERCUT);
                 let extra = if hole.through { OVERCUT * 2 } else { OVERCUT };
                 Cut::Cylinder {
-                    base: point(start, shift),
-                    axis: unit(hole.direction),
+                    base: point(start, place),
+                    axis: unit(place.direction(hole.direction)),
                     radius: mm(hole.diameter) / 2.0,
                     height: mm(hole.depth + extra),
                 }
             }
             Feature::Groove(groove) => {
-                Cut::Block(block(&overcut(&groove.region, &part.bounds), shift))
+                Cut::Block(block(&overcut(&groove.region, &part.bounds), place))
             }
         })
         .collect();
@@ -319,7 +347,7 @@ fn solid(piece: &Piece, part: &Part, shift: Length) -> Solid {
         role: part.role,
         material: part.material.0.clone(),
         color: color(part.role),
-        block: block(&part.bounds, shift),
+        block: block(&part.bounds, place),
         cuts,
     }
 }
@@ -339,7 +367,7 @@ const HANDLE_POST: Length = Length::mm(8);
 /// A handle for each handle connection, from its bolt holes, and a leg for each leg
 /// connection, under the middle of its screws. A connection whose hardware or holes are
 /// missing is left out, since the engine has checked both.
-fn fittings(piece: &Piece, catalog: &Catalog, shift: Length) -> Vec<Fitting> {
+fn fittings(piece: &Piece, catalog: &Catalog, place: Placement) -> Vec<Fitting> {
     let mut drawn = Vec::new();
     let mut legs: BTreeMap<String, usize> = BTreeMap::new();
     for connection in &piece.connections {
@@ -390,7 +418,7 @@ fn fittings(piece: &Piece, catalog: &Catalog, shift: Length) -> Vec<Fitting> {
                 }
                 let mut shapes = vec![FittingShape::Block(block(
                     &Aabb::from_corners(low, high),
-                    shift,
+                    place,
                 ))];
                 // A post at each bolt, from the front's face to the back of the bar.
                 let behind_bar = face + HANDLE_BAR;
@@ -404,7 +432,7 @@ fn fittings(piece: &Piece, catalog: &Catalog, shift: Length) -> Vec<Fitting> {
                         };
                         shapes.push(FittingShape::Block(block(
                             &Aabb::from_corners(corner(near, -half), corner(far, half)),
-                            shift,
+                            place,
                         )));
                     }
                 }
@@ -443,7 +471,7 @@ fn fittings(piece: &Piece, catalog: &Catalog, shift: Length) -> Vec<Fitting> {
                     label: format!("{}: {} leg {number}", piece.name, part.label),
                     color: FITTING_COLOR,
                     shapes: vec![FittingShape::Cylinder {
-                        base: point(foot, shift),
+                        base: point(foot, place),
                         axis: [0.0, 0.0, 1.0],
                         radius: mm(spec.foot_diameter) / 2.0,
                         height: mm(spec.height),
@@ -485,15 +513,17 @@ fn mm(length: Length) -> f64 {
     length.um() as f64 / 1000.0
 }
 
-/// A point in millimeters, moved `shift` along X first, in exact micrometers.
-fn point(v: Vec3, shift: Length) -> [f64; 3] {
-    [mm(v.x + shift), mm(v.y), mm(v.z)]
+/// A point in millimeters, put where `place` puts it first, in exact micrometers.
+fn point(v: Vec3, place: Placement) -> [f64; 3] {
+    let p = place.point(v);
+    [mm(p.x), mm(p.y), mm(p.z)]
 }
 
-fn block(b: &Aabb, shift: Length) -> Block {
-    let size = b.size();
+fn block(b: &Aabb, place: Placement) -> Block {
+    let placed = place.aabb(b);
+    let size = placed.size();
     Block {
-        origin: point(b.min, shift),
+        origin: point(placed.min, Placement::default()),
         size: [mm(size.x), mm(size.y), mm(size.z)],
     }
 }

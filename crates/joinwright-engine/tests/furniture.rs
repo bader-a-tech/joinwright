@@ -48,6 +48,7 @@ fn add_warned(engine: &mut Engine, name: &str, template: Value, expected: &[&str
         .apply(Command::AddPiece {
             name: name.to_string(),
             template,
+            placement: None,
         })
         .unwrap_or_else(|e| panic!("{name} was refused: {e}"));
     let codes: Vec<Value> = applied
@@ -302,6 +303,7 @@ fn proportion_warnings_keep_the_design() {
         .apply(Command::AddPiece {
             name: "Wide unit".to_string(),
             template,
+            placement: None,
         })
         .expect("warnings don't refuse a design");
     let codes: Vec<String> = applied

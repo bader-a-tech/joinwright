@@ -49,6 +49,7 @@ pub fn named_engine(pieces: &[(String, i64)]) -> Engine {
             .apply(Command::AddPiece {
                 name: name.clone(),
                 template: Template::Carcass(bookcase(*width)),
+                placement: None,
             })
             .expect("the bookcase is valid");
     }

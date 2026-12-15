@@ -2,7 +2,7 @@ use joinwright_core::catalog::Catalog;
 use joinwright_core::geometry::Vec3;
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::{EdgeBandId, MaterialId};
-use joinwright_core::piece::PieceId;
+use joinwright_core::piece::{PieceId, Placement};
 use joinwright_core::project::{PieceSpec, Project, SCHEMA_VERSION};
 use joinwright_core::template::{
     BackStyle, CarcassParams, Connector, Template, TemplateError, TopBottomStyle,
@@ -39,6 +39,7 @@ fn add(params: CarcassParams) -> Command {
     Command::AddPiece {
         name: "Bookcase".to_string(),
         template: Template::Carcass(params),
+        placement: None,
     }
 }
 
@@ -279,6 +280,7 @@ fn loading_rejects_an_invalid_or_mismatched_project() {
     overlapping.pieces.push(PieceSpec {
         id: PieceId(0),
         name: "Bookcase".to_string(),
+        placement: None,
         template: Template::Carcass(params),
     });
     match engine.load(overlapping) {
@@ -429,6 +431,7 @@ fn a_project_with_the_last_id_cannot_grow() {
     project.pieces.push(PieceSpec {
         id: PieceId(u32::MAX),
         name: "Bookcase".to_string(),
+        placement: None,
         template: Template::Carcass(bookcase()),
     });
     let mut engine = Engine::new(Catalog::builtin());
@@ -444,6 +447,7 @@ fn named(name: &str) -> Command {
     Command::AddPiece {
         name: name.to_string(),
         template: Template::Carcass(bookcase()),
+        placement: None,
     }
 }
 
@@ -481,6 +485,7 @@ fn a_project_holds_a_limited_number_of_pieces() {
         full.pieces.push(PieceSpec {
             id: PieceId(i as u32),
             name: format!("Case {i}"),
+            placement: None,
             template: Template::Carcass(bookcase()),
         });
     }
@@ -671,6 +676,7 @@ fn a_huge_carcass_is_refused_fast_and_changes_nothing() {
         .apply(Command::AddPiece {
             name: "Huge".to_string(),
             template: Template::Carcass(huge),
+            placement: None,
         })
         .unwrap_err();
     let elapsed = started.elapsed();
@@ -753,4 +759,90 @@ fn a_project_from_the_previous_catalog_loads_and_saves_with_the_new_one() {
         }
         other => panic!("expected a catalog mismatch, got {other:?}"),
     }
+}
+
+fn at(x: i64, y: i64, z: i64, rotation: u8) -> Placement {
+    Placement {
+        x: Length::mm(x),
+        y: Length::mm(y),
+        z: Length::mm(z),
+        rotation,
+    }
+}
+
+fn place(piece: u32, placement: Option<Placement>) -> Command {
+    Command::PlacePiece {
+        piece: PieceId(piece),
+        placement,
+    }
+}
+
+#[test]
+fn placing_a_piece_moves_it_and_nothing_else() {
+    let mut engine = with_bookcase();
+    let (cut_list, hardware_list) = (cuts(&engine), hardware(&engine));
+    let parts = engine.pieces()[0].parts.clone();
+    let applied = engine.apply(place(0, Some(at(1200, 0, 0, 1)))).unwrap();
+    assert_eq!(applied.revision, 2);
+    assert!(applied.changes.is_empty(), "{:?}", applied.changes);
+    assert_eq!(
+        engine.project().pieces[0].placement,
+        Some(at(1200, 0, 0, 1))
+    );
+    assert_eq!(engine.pieces()[0].placement, Some(at(1200, 0, 0, 1)));
+    // Parts stay in the piece's own frame, so the cut and hardware lists don't change.
+    assert_eq!(engine.pieces()[0].parts, parts);
+    assert_eq!(cuts(&engine), cut_list);
+    assert_eq!(hardware(&engine), hardware_list);
+    // The same placement again changes nothing; none takes it away; undo brings it back.
+    let again = engine.apply(place(0, Some(at(1200, 0, 0, 1)))).unwrap();
+    assert_eq!(again.revision, 2);
+    engine.apply(place(0, None)).unwrap();
+    assert_eq!(engine.pieces()[0].placement, None);
+    engine.undo().unwrap();
+    assert_eq!(engine.pieces()[0].placement, Some(at(1200, 0, 0, 1)));
+}
+
+#[test]
+fn a_piece_can_be_added_where_it_stands() {
+    let mut engine = Engine::new(Catalog::builtin());
+    engine
+        .apply(Command::AddPiece {
+            name: "Wall unit".to_string(),
+            template: Template::Carcass(bookcase()),
+            placement: Some(at(0, -300, 1450, 0)),
+        })
+        .unwrap();
+    assert_eq!(engine.pieces()[0].placement, Some(at(0, -300, 1450, 0)));
+    let json: serde_json::Value = serde_json::from_str(&engine.project().to_json()).unwrap();
+    assert_eq!(json["pieces"][0]["placement"]["z"], "1450");
+}
+
+#[test]
+fn a_placement_out_of_the_room_or_overturned_is_refused() {
+    let mut engine = with_bookcase();
+    let rejection = engine
+        .apply(place(0, Some(at(100_001, 0, 0, 0))))
+        .unwrap_err();
+    assert_eq!(rejection.code(), "BAD_PLACEMENT");
+    assert_eq!(
+        rejection.to_string(),
+        "piece 0 \"Bookcase\": placement x is 100001 mm, more than the 100000 mm (100 m) a piece may stand from the room's origin; give a position between -100000 and 100000"
+    );
+    let rejection = engine.apply(place(0, Some(at(0, 0, 0, 4)))).unwrap_err();
+    assert_eq!(rejection.code(), "BAD_PLACEMENT");
+    assert!(
+        rejection.to_string().contains("rotation is 4"),
+        "{rejection}"
+    );
+    assert_eq!(
+        engine.apply(place(7, Some(at(0, 0, 0, 0)))).unwrap_err(),
+        Rejection::UnknownPiece(PieceId(7))
+    );
+    assert_eq!(engine.project().pieces[0].placement, None);
+    assert_eq!(engine.revision(), 1);
+    // A project file with a bad placement is refused on load too.
+    let mut project = engine.project().clone();
+    project.pieces[0].placement = Some(at(0, 0, -200_000, 0));
+    assert_eq!(engine.load(project).unwrap_err().code(), "BAD_PLACEMENT");
 }

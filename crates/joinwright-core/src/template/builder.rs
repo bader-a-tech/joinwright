@@ -98,6 +98,7 @@ impl Builder {
             name: self.name,
             parts: self.parts,
             connections: self.connections,
+            placement: None,
         }
     }
 }

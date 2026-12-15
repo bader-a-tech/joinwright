@@ -26,6 +26,7 @@ fn engine_with_bookcase() -> Engine {
         .apply(Command::AddPiece {
             name: "Bookcase".to_string(),
             template: serde_json::from_value::<Template>(template).unwrap(),
+            placement: None,
         })
         .unwrap();
     engine
