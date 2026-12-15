@@ -244,6 +244,21 @@ pub(crate) fn check(piece: &Piece, catalog: &Catalog, out: &mut Vec<Issue>) {
                     connection.id.0
                 ),
             ));
+        } else if connection.joint.is_single_part() {
+            if connection.host != connection.guest {
+                out.push(Issue::error(
+                    Code::SinglePartJoint,
+                    piece,
+                    &known,
+                    format!(
+                        "connection {} is a {} joint, which belongs to one part, but it names parts {} and {}; name the same part as host and guest",
+                        connection.id.0,
+                        connection.joint.name(),
+                        known[0],
+                        known[1]
+                    ),
+                ));
+            }
         } else if connection.host == connection.guest {
             out.push(Issue::error(
                 Code::SelfConnection,

@@ -21,10 +21,23 @@ pub enum HoleKind {
     /// The pilot hole in the guest's edge for a confirmat screw.
     ConfirmatPilot,
     ShelfPin,
-    /// The hole right through a back panel for a screw.
+    /// The hole right through a back panel or a drawer box front for a screw.
     ScrewClearance,
-    /// The pilot hole in a frame part's edge for a back screw.
+    /// The pilot hole in a frame part's edge for a back screw, or in the back of a
+    /// drawer front for the screws that hold it to its box.
     ScrewPilot,
+    /// The cup of a hinge, sunk in the back face of a door.
+    HingeCup,
+    /// A screw hole for a hinge's mounting plate, in the inside face of a side.
+    HingePlate,
+    /// A screw hole for a runner, in the inside face of a carcass side.
+    RunnerCarcass,
+    /// A screw hole for a runner, in the outer face of a drawer box side.
+    RunnerBox,
+    /// A hole right through a front for a handle's bolt.
+    HandleBolt,
+    /// A pilot hole for a leg's screw, in the underside of a carcass bottom.
+    LegScrew,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

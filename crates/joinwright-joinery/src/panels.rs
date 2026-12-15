@@ -13,19 +13,19 @@ use joinwright_core::units::Length;
 
 /// The groove a back panel sits in: the part of the host the back reaches into,
 /// widened by the panel clearance around the back's edges and by the extra groove
-/// width on the side that faces into the piece. `None` when the back doesn't reach
-/// the host.
+/// width on the side that faces into the parts that hold the back, the middle of their
+/// group. `None` when the back doesn't reach the host.
 pub fn back_groove(
     connection: ConnectionId,
     host: &Part,
     back: &Part,
     rules: &Rules,
-    piece_center: Vec3,
+    group_center: Vec3,
 ) -> Option<Placed> {
     let bounds = &back.bounds;
     let across = back.thickness_axis;
     let middle = bounds.min.get(across) + bounds.extent(across) / 2;
-    let widen_low = middle > piece_center.get(across);
+    let widen_low = middle > group_center.get(across);
     let (mut low, mut high) = (bounds.min, bounds.max);
     for axis in Axis::ALL {
         let (down, up) = if axis != across {

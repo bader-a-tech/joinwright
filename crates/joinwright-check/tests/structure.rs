@@ -240,3 +240,48 @@ fn reports_serialize_with_stable_codes() {
     assert_eq!(json["issues"][0]["code"], "DUPLICATE_LABEL");
     assert_eq!(json["issues"][0]["severity"], "error");
 }
+
+#[test]
+fn a_handle_or_leg_joins_a_part_to_itself_and_nothing_else() {
+    use joinwright_core::connection::{Connection, Joint};
+    use joinwright_core::hardware::HardwareId;
+
+    let catalog = Catalog::builtin();
+    let fitting = |id: u32, host: u32, guest: u32, joint: Joint| Connection {
+        id: ConnectionId(id),
+        host: PartId(host),
+        guest: PartId(guest),
+        joint,
+    };
+    let handle = Joint::Handle {
+        handle: HardwareId::new("handle-bar-128"),
+    };
+    let leg = Joint::Leg {
+        leg: HardwareId::new("leg-adjustable-100"),
+    };
+
+    let mut piece = compiled(bookcase());
+    let next = piece.connections.len() as u32;
+    piece.connections.push(fitting(next, 2, 2, handle.clone()));
+    piece.connections.push(fitting(next + 1, 2, 2, leg.clone()));
+    assert_eq!(codes(&validate(&[piece], &catalog)), vec![]);
+
+    let mut piece = compiled(bookcase());
+    piece.connections.push(fitting(next, 0, 2, handle));
+    let report = validate(&[piece], &catalog);
+    assert_eq!(codes(&report), vec![Code::SinglePartJoint]);
+    let issue = &report.issues[0];
+    assert_eq!(issue.parts, vec!["A".to_string(), "C".to_string()]);
+    assert!(
+        issue.message.contains("handle") && issue.message.contains("one part"),
+        "{}",
+        issue.message
+    );
+
+    let mut piece = compiled(bookcase());
+    piece.connections.push(fitting(next, 1, 3, leg));
+    assert_eq!(
+        codes(&validate(&[piece], &catalog)),
+        vec![Code::SinglePartJoint]
+    );
+}

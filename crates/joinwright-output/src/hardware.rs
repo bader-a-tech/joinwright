@@ -1,8 +1,9 @@
-//! The hardware list: every fitting a piece needs, counted from its drilled holes.
+//! The hardware list: every fitting a piece needs, counted per connection from the
+//! holes it drilled.
 
 use crate::cutlist::csv_field;
 use joinwright_core::catalog::Catalog;
-use joinwright_core::connection::Joint;
+use joinwright_core::connection::{ConnectionId, Joint};
 use joinwright_core::feature::{Feature, HoleKind};
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::piece::Piece;
@@ -37,21 +38,26 @@ pub fn hardware_list(
 ) -> Result<Vec<HardwareRow>, HardwareListError> {
     let mut counts: BTreeMap<HardwareId, u32> = BTreeMap::new();
     for piece in pieces {
+        let mut holes: BTreeMap<ConnectionId, Vec<HoleKind>> = BTreeMap::new();
         for part in &piece.parts {
             for feature in &part.features {
                 let Feature::Hole(hole) = feature else {
                     continue;
                 };
-                let connection = piece
-                    .connections
-                    .iter()
-                    .find(|c| c.id == hole.connection)
-                    .ok_or_else(|| HardwareListError::MissingConnection {
+                if !piece.connections.iter().any(|c| c.id == hole.connection) {
+                    return Err(HardwareListError::MissingConnection {
                         piece: piece.name.clone(),
                         connection: hole.connection.0,
-                    })?;
-                if let Some(id) = fitting(&connection.joint, hole.kind) {
-                    *counts.entry(id.clone()).or_default() += 1;
+                    });
+                }
+                holes.entry(hole.connection).or_default().push(hole.kind);
+            }
+        }
+        for connection in &piece.connections {
+            let drilled = holes.get(&connection.id).map_or(&[][..], Vec::as_slice);
+            for (id, quantity) in fittings(&connection.joint, drilled) {
+                if quantity > 0 {
+                    *counts.entry(id.clone()).or_default() += quantity;
                 }
             }
         }
@@ -73,15 +79,27 @@ pub fn hardware_list(
         .collect()
 }
 
-/// The fitting a hole stands for, when it is the one hole counted per fitting.
-fn fitting(joint: &Joint, kind: HoleKind) -> Option<&HardwareId> {
-    match (joint, kind) {
-        (Joint::CamDowel { cam, .. }, HoleKind::CamHousing) => Some(cam),
-        (Joint::CamDowel { dowel, .. }, HoleKind::DowelEdge) => Some(dowel),
-        (Joint::Confirmat { screw }, HoleKind::ConfirmatPilot) => Some(screw),
-        (Joint::BackScrews { screw }, HoleKind::ScrewPilot) => Some(screw),
-        (Joint::ShelfPins { pin }, HoleKind::ShelfPin) => Some(pin),
-        _ => None,
+/// The fittings one connection needs, counted from the kinds of the holes it drilled.
+/// Screws, pins, cams, dowels and hinges are one per hole of a kind; a runner, a
+/// handle or a leg is one per connection that drilled anything, so a piece that was
+/// not compiled counts nothing.
+fn fittings<'a>(joint: &'a Joint, holes: &[HoleKind]) -> Vec<(&'a HardwareId, u32)> {
+    let count = |kind: HoleKind| holes.iter().filter(|&&k| k == kind).count() as u32;
+    let once = u32::from(!holes.is_empty());
+    match joint {
+        Joint::CamDowel { cam, dowel } => vec![
+            (cam, count(HoleKind::CamHousing)),
+            (dowel, count(HoleKind::DowelEdge)),
+        ],
+        Joint::Confirmat { screw } => vec![(screw, count(HoleKind::ConfirmatPilot))],
+        Joint::BackGroove => Vec::new(),
+        Joint::BackScrews { screw } => vec![(screw, count(HoleKind::ScrewPilot))],
+        Joint::ShelfPins { pin } => vec![(pin, count(HoleKind::ShelfPin))],
+        Joint::Hinge { hinge } => vec![(hinge, count(HoleKind::HingeCup))],
+        Joint::Runner { runner } => vec![(runner, once)],
+        Joint::FrontScrews { screw } => vec![(screw, count(HoleKind::ScrewPilot))],
+        Joint::Handle { handle } => vec![(handle, once)],
+        Joint::Leg { leg } => vec![(leg, once)],
     }
 }
 

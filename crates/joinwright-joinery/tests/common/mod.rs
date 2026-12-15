@@ -84,7 +84,7 @@ pub fn edge_context<'a>(
         guest: g,
         frame: edge_to_face(h, g).expect("parts meet edge to face"),
         rules,
-        piece_center: center(piece),
+        group_center: center(piece),
     }
 }
 
@@ -102,7 +102,7 @@ pub fn facing_context<'a>(
         guest: g,
         frame: facing(h, g).expect("guest faces the host"),
         rules,
-        piece_center: center(piece),
+        group_center: center(piece),
     }
 }
 

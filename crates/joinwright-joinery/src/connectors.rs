@@ -20,8 +20,10 @@ pub struct JointContext<'a> {
     pub guest: &'a Part,
     pub frame: JointFrame,
     pub rules: &'a Rules,
-    /// The middle of the whole piece. Cam housings go on the guest face that looks toward it.
-    pub piece_center: Vec3,
+    /// The middle of the structural group that holds the host, as
+    /// [`crate::group_centers`] gives it. Cam housings go on the guest face that looks
+    /// toward it.
+    pub group_center: Vec3,
 }
 
 impl JointContext<'_> {
@@ -45,12 +47,12 @@ impl JointContext<'_> {
         }
     }
 
-    /// The guest face that looks toward the middle of the piece, and the direction that
+    /// The guest face that looks toward the middle of its group, and the direction that
     /// drills into the guest from it. A guest exactly at the middle uses its high face.
     pub fn inside_face(&self) -> (Length, Direction) {
         let axis = self.frame.guest_axis;
         let bounds = &self.guest.bounds;
-        if self.frame.guest_center > self.piece_center.get(axis) {
+        if self.frame.guest_center > self.group_center.get(axis) {
             (bounds.min.get(axis), Direction::along(axis, true))
         } else {
             (bounds.max.get(axis), Direction::along(axis, false))

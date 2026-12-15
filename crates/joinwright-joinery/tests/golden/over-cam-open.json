@@ -1,0 +1,1668 @@
+{
+  "hardware": [
+    {
+      "hardware": "cam-15",
+      "name_key": "hardware-cam-15",
+      "quantity": 18
+    },
+    {
+      "hardware": "dowel-8x30",
+      "name_key": "hardware-dowel-8x30",
+      "quantity": 18
+    },
+    {
+      "hardware": "shelf-pin-5",
+      "name_key": "hardware-shelf-pin-5",
+      "quantity": 8
+    }
+  ],
+  "piece": {
+    "connections": [
+      {
+        "guest": 0,
+        "host": 2,
+        "id": 0,
+        "joint": {
+          "cam": "cam-15",
+          "dowel": "dowel-8x30",
+          "type": "cam_dowel"
+        }
+      },
+      {
+        "guest": 1,
+        "host": 2,
+        "id": 1,
+        "joint": {
+          "cam": "cam-15",
+          "dowel": "dowel-8x30",
+          "type": "cam_dowel"
+        }
+      },
+      {
+        "guest": 0,
+        "host": 3,
+        "id": 2,
+        "joint": {
+          "cam": "cam-15",
+          "dowel": "dowel-8x30",
+          "type": "cam_dowel"
+        }
+      },
+      {
+        "guest": 1,
+        "host": 3,
+        "id": 3,
+        "joint": {
+          "cam": "cam-15",
+          "dowel": "dowel-8x30",
+          "type": "cam_dowel"
+        }
+      },
+      {
+        "guest": 4,
+        "host": 0,
+        "id": 4,
+        "joint": {
+          "cam": "cam-15",
+          "dowel": "dowel-8x30",
+          "type": "cam_dowel"
+        }
+      },
+      {
+        "guest": 4,
+        "host": 1,
+        "id": 5,
+        "joint": {
+          "cam": "cam-15",
+          "dowel": "dowel-8x30",
+          "type": "cam_dowel"
+        }
+      },
+      {
+        "guest": 5,
+        "host": 0,
+        "id": 6,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      },
+      {
+        "guest": 5,
+        "host": 1,
+        "id": 7,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      },
+      {
+        "guest": 6,
+        "host": 0,
+        "id": 8,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      },
+      {
+        "guest": 6,
+        "host": 1,
+        "id": 9,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      }
+    ],
+    "id": 0,
+    "name": "over-cam-open",
+    "parts": [
+      {
+        "bounds": {
+          "max": {
+            "x": "18",
+            "y": "420",
+            "z": "982"
+          },
+          "min": {
+            "x": "0",
+            "y": "0",
+            "z": "18"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 0,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "37",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "42"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "197",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "197",
+              "z": "42"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "357",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "42"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "69",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "229",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "325",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "37",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "958"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "197",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "197",
+              "z": "958"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "357",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "958"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "69",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "229",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "325",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "69",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "229",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "325",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 6,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 6,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 8,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 8,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          }
+        ],
+        "grain_axis": "z",
+        "id": 0,
+        "label": "A",
+        "material": "melamine-white-18",
+        "role": "side",
+        "thickness_axis": "x"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "700",
+            "y": "420",
+            "z": "982"
+          },
+          "min": {
+            "x": "682",
+            "y": "0",
+            "z": "18"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 1,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "37",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "42"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "197",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "197",
+              "z": "42"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "357",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "42"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "69",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "229",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "325",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "37",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "958"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "197",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "197",
+              "z": "958"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "357",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "958"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "69",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "229",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "325",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "69",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "229",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "325",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 7,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 7,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 9,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 9,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          }
+        ],
+        "grain_axis": "z",
+        "id": 1,
+        "label": "B",
+        "material": "melamine-white-18",
+        "role": "side",
+        "thickness_axis": "x"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "700",
+            "y": "420",
+            "z": "18"
+          },
+          "min": {
+            "x": "0",
+            "y": "0",
+            "z": "0"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 0,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "37",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "197",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "357",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "69",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "229",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "9",
+              "y": "325",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "37",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "197",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "357",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "69",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "229",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "neg_z",
+            "entry": {
+              "x": "691",
+              "y": "325",
+              "z": "18"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          }
+        ],
+        "grain_axis": "x",
+        "id": 2,
+        "label": "C",
+        "material": "melamine-white-18",
+        "role": "bottom",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "700",
+            "y": "420",
+            "z": "1000"
+          },
+          "min": {
+            "x": "0",
+            "y": "0",
+            "z": "982"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 2,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "37",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "197",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "357",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "69",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "229",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "9",
+              "y": "325",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "37",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "197",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "11",
+            "diameter": "5",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "357",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_face",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "69",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "229",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "12",
+            "diameter": "8",
+            "direction": "pos_z",
+            "entry": {
+              "x": "691",
+              "y": "325",
+              "z": "982"
+            },
+            "feature": "hole",
+            "kind": "dowel_face",
+            "through": false
+          }
+        ],
+        "grain_axis": "x",
+        "id": 3,
+        "label": "D",
+        "material": "melamine-white-18",
+        "role": "top",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "682",
+            "y": "420",
+            "z": "518"
+          },
+          "min": {
+            "x": "18",
+            "y": "0",
+            "z": "500"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 4,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_z",
+            "entry": {
+              "x": "42",
+              "y": "37",
+              "z": "500"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_z",
+            "entry": {
+              "x": "42",
+              "y": "197",
+              "z": "500"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_z",
+            "entry": {
+              "x": "42",
+              "y": "357",
+              "z": "500"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "69",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "229",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 4,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "325",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_z",
+            "entry": {
+              "x": "658",
+              "y": "37",
+              "z": "500"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_z",
+            "entry": {
+              "x": "658",
+              "y": "197",
+              "z": "500"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "24",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "cam_bolt_edge",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "12",
+            "diameter": "15",
+            "direction": "pos_z",
+            "entry": {
+              "x": "658",
+              "y": "357",
+              "z": "500"
+            },
+            "feature": "hole",
+            "kind": "cam_housing",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "69",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "229",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          },
+          {
+            "connection": 5,
+            "depth": "19",
+            "diameter": "8",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "325",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "dowel_edge",
+            "through": false
+          }
+        ],
+        "grain_axis": "x",
+        "id": 4,
+        "label": "E",
+        "material": "melamine-white-18",
+        "role": "fixed_shelf",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "681",
+            "y": "420",
+            "z": "262.5"
+          },
+          "min": {
+            "x": "19",
+            "y": "0",
+            "z": "244.5"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [],
+        "grain_axis": "x",
+        "id": 5,
+        "label": "F",
+        "material": "melamine-white-18",
+        "role": "adjustable_shelf",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "681",
+            "y": "420",
+            "z": "774.5"
+          },
+          "min": {
+            "x": "19",
+            "y": "0",
+            "z": "756.5"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [],
+        "grain_axis": "x",
+        "id": 6,
+        "label": "G",
+        "material": "melamine-white-18",
+        "role": "adjustable_shelf",
+        "thickness_axis": "z"
+      }
+    ]
+  }
+}

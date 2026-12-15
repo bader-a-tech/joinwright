@@ -1,0 +1,1019 @@
+{
+  "hardware": [
+    {
+      "hardware": "confirmat-7x50",
+      "name_key": "hardware-confirmat-7x50",
+      "quantity": 18
+    },
+    {
+      "hardware": "shelf-pin-5",
+      "name_key": "hardware-shelf-pin-5",
+      "quantity": 8
+    }
+  ],
+  "piece": {
+    "connections": [
+      {
+        "guest": 2,
+        "host": 0,
+        "id": 0,
+        "joint": {
+          "screw": "confirmat-7x50",
+          "type": "confirmat"
+        }
+      },
+      {
+        "guest": 3,
+        "host": 0,
+        "id": 1,
+        "joint": {
+          "screw": "confirmat-7x50",
+          "type": "confirmat"
+        }
+      },
+      {
+        "guest": 2,
+        "host": 1,
+        "id": 2,
+        "joint": {
+          "screw": "confirmat-7x50",
+          "type": "confirmat"
+        }
+      },
+      {
+        "guest": 3,
+        "host": 1,
+        "id": 3,
+        "joint": {
+          "screw": "confirmat-7x50",
+          "type": "confirmat"
+        }
+      },
+      {
+        "guest": 4,
+        "host": 0,
+        "id": 4,
+        "joint": {
+          "type": "back_groove"
+        }
+      },
+      {
+        "guest": 4,
+        "host": 1,
+        "id": 5,
+        "joint": {
+          "type": "back_groove"
+        }
+      },
+      {
+        "guest": 4,
+        "host": 2,
+        "id": 6,
+        "joint": {
+          "type": "back_groove"
+        }
+      },
+      {
+        "guest": 4,
+        "host": 3,
+        "id": 7,
+        "joint": {
+          "type": "back_groove"
+        }
+      },
+      {
+        "guest": 5,
+        "host": 0,
+        "id": 8,
+        "joint": {
+          "screw": "confirmat-7x50",
+          "type": "confirmat"
+        }
+      },
+      {
+        "guest": 5,
+        "host": 1,
+        "id": 9,
+        "joint": {
+          "screw": "confirmat-7x50",
+          "type": "confirmat"
+        }
+      },
+      {
+        "guest": 6,
+        "host": 0,
+        "id": 10,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      },
+      {
+        "guest": 6,
+        "host": 1,
+        "id": 11,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      },
+      {
+        "guest": 7,
+        "host": 0,
+        "id": 12,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      },
+      {
+        "guest": 7,
+        "host": 1,
+        "id": 13,
+        "joint": {
+          "pin": "shelf-pin-5",
+          "type": "shelf_pins"
+        }
+      }
+    ],
+    "id": 0,
+    "name": "between-confirmat-grooved",
+    "parts": [
+      {
+        "bounds": {
+          "max": {
+            "x": "18",
+            "y": "420",
+            "z": "1000"
+          },
+          "min": {
+            "x": "0",
+            "y": "0",
+            "z": "0"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 0,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "37",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 0,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "197",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 0,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "357",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 1,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "37",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 1,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "197",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 1,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "357",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 4,
+            "feature": "groove",
+            "region": {
+              "max": {
+                "x": "18",
+                "y": "410",
+                "z": "990"
+              },
+              "min": {
+                "x": "10",
+                "y": "406",
+                "z": "10"
+              }
+            }
+          },
+          {
+            "connection": 8,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 8,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 8,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "pos_x",
+            "entry": {
+              "x": "0",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 10,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 10,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 12,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 12,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          }
+        ],
+        "grain_axis": "z",
+        "id": 0,
+        "label": "A",
+        "material": "melamine-white-18",
+        "role": "side",
+        "thickness_axis": "x"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "700",
+            "y": "420",
+            "z": "1000"
+          },
+          "min": {
+            "x": "682",
+            "y": "0",
+            "z": "0"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 2,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "37",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 2,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "197",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 2,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "357",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 3,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "37",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 3,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "197",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 3,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "357",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 5,
+            "feature": "groove",
+            "region": {
+              "max": {
+                "x": "690",
+                "y": "410",
+                "z": "990"
+              },
+              "min": {
+                "x": "682",
+                "y": "406",
+                "z": "10"
+              }
+            }
+          },
+          {
+            "connection": 9,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 9,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 9,
+            "depth": "18",
+            "diameter": "7",
+            "direction": "neg_x",
+            "entry": {
+              "x": "700",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_clearance",
+            "through": true
+          },
+          {
+            "connection": 11,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 11,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "242"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 13,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          },
+          {
+            "connection": 13,
+            "depth": "10",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "754"
+            },
+            "feature": "hole",
+            "kind": "shelf_pin",
+            "through": false
+          }
+        ],
+        "grain_axis": "z",
+        "id": 1,
+        "label": "B",
+        "material": "melamine-white-18",
+        "role": "side",
+        "thickness_axis": "x"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "682",
+            "y": "420",
+            "z": "18"
+          },
+          "min": {
+            "x": "18",
+            "y": "0",
+            "z": "0"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 0,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "197",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 0,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "197",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 2,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "9"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 6,
+            "feature": "groove",
+            "region": {
+              "max": {
+                "x": "682",
+                "y": "410",
+                "z": "18"
+              },
+              "min": {
+                "x": "18",
+                "y": "406",
+                "z": "10"
+              }
+            }
+          }
+        ],
+        "grain_axis": "x",
+        "id": 2,
+        "label": "C",
+        "material": "melamine-white-18",
+        "role": "bottom",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "682",
+            "y": "420",
+            "z": "1000"
+          },
+          "min": {
+            "x": "18",
+            "y": "0",
+            "z": "982"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 1,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "197",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 1,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "197",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 3,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "991"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 7,
+            "feature": "groove",
+            "region": {
+              "max": {
+                "x": "682",
+                "y": "410",
+                "z": "990"
+              },
+              "min": {
+                "x": "18",
+                "y": "406",
+                "z": "982"
+              }
+            }
+          }
+        ],
+        "grain_axis": "x",
+        "id": 3,
+        "label": "D",
+        "material": "melamine-white-18",
+        "role": "top",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "689",
+            "y": "410",
+            "z": "989"
+          },
+          "min": {
+            "x": "11",
+            "y": "407",
+            "z": "11"
+          }
+        },
+        "edge_banding": {},
+        "features": [],
+        "grain_axis": "z",
+        "id": 4,
+        "label": "E",
+        "material": "hdf-3",
+        "role": "back",
+        "thickness_axis": "y"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "682",
+            "y": "406",
+            "z": "518"
+          },
+          "min": {
+            "x": "18",
+            "y": "0",
+            "z": "500"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [
+          {
+            "connection": 8,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 8,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 8,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "pos_x",
+            "entry": {
+              "x": "18",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 9,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "37",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 9,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "197",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          },
+          {
+            "connection": 9,
+            "depth": "34",
+            "diameter": "5",
+            "direction": "neg_x",
+            "entry": {
+              "x": "682",
+              "y": "357",
+              "z": "509"
+            },
+            "feature": "hole",
+            "kind": "confirmat_pilot",
+            "through": false
+          }
+        ],
+        "grain_axis": "x",
+        "id": 5,
+        "label": "F",
+        "material": "melamine-white-18",
+        "role": "fixed_shelf",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "681",
+            "y": "406",
+            "z": "262.5"
+          },
+          "min": {
+            "x": "19",
+            "y": "0",
+            "z": "244.5"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [],
+        "grain_axis": "x",
+        "id": 6,
+        "label": "G",
+        "material": "melamine-white-18",
+        "role": "adjustable_shelf",
+        "thickness_axis": "z"
+      },
+      {
+        "bounds": {
+          "max": {
+            "x": "681",
+            "y": "406",
+            "z": "774.5"
+          },
+          "min": {
+            "x": "19",
+            "y": "0",
+            "z": "756.5"
+          }
+        },
+        "edge_banding": {
+          "neg_y": "pvc-2"
+        },
+        "features": [],
+        "grain_axis": "x",
+        "id": 7,
+        "label": "H",
+        "material": "melamine-white-18",
+        "role": "adjustable_shelf",
+        "thickness_axis": "z"
+      }
+    ]
+  }
+}

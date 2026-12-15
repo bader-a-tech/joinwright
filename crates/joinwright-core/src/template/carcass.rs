@@ -1,17 +1,16 @@
 //! The carcass template: two sides, a top, a bottom, an optional back and shelves.
 
+use super::builder::Builder;
 use super::{Crowding, TemplateError};
 use crate::catalog::{Catalog, MAX_LENGTH, Rules};
-use crate::connection::{Connection, ConnectionId, Joint};
-use crate::geometry::{Aabb, Axis, Direction, Vec3};
+use crate::connection::Joint;
+use crate::geometry::{Axis, Vec3};
 use crate::hardware::{HardwareId, HardwareKind};
-use crate::label::label_for_index;
 use crate::material::{EdgeBandId, MaterialId};
-use crate::part::{Part, PartId, Role};
+use crate::part::Role;
 use crate::piece::{Piece, PieceId};
 use crate::units::Length;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// How the top and bottom meet the sides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -848,82 +847,4 @@ fn snap_to_pin_grid(requested: Length, low: Length, rules: &Rules, pin_radius: L
         (offset + pitch / 2) / pitch
     };
     base + Length::from_um(steps * pitch)
-}
-
-/// Collects parts and connections in a fixed order, so labels are deterministic.
-struct Builder {
-    id: PieceId,
-    name: String,
-    front_band: Option<EdgeBandId>,
-    parts: Vec<Part>,
-    connections: Vec<Connection>,
-}
-
-impl Builder {
-    fn new(id: PieceId, name: &str, front_band: Option<EdgeBandId>) -> Self {
-        Builder {
-            id,
-            name: name.to_string(),
-            front_band,
-            parts: Vec::new(),
-            connections: Vec::new(),
-        }
-    }
-
-    /// Adds a panel spanning `a`, the minimum corner, to `b`, the maximum corner.
-    /// The front edge band goes on the -Y edge, which exists unless the board's
-    /// thickness runs along Y.
-    fn panel(
-        &mut self,
-        role: Role,
-        material: &MaterialId,
-        a: Vec3,
-        b: Vec3,
-        thickness_axis: Axis,
-        grain_axis: Option<Axis>,
-    ) -> PartId {
-        assert!(
-            a.x <= b.x && a.y <= b.y && a.z <= b.z,
-            "{role:?} panel has reversed corners {a:?} and {b:?}"
-        );
-        let index = self.parts.len();
-        let id = PartId(index as u32);
-        let mut edge_banding = BTreeMap::new();
-        if thickness_axis != Axis::Y
-            && let Some(band) = &self.front_band
-        {
-            edge_banding.insert(Direction::NegY, band.clone());
-        }
-        self.parts.push(Part {
-            id,
-            label: label_for_index(index),
-            role,
-            material: material.clone(),
-            bounds: Aabb::from_corners(a, b),
-            thickness_axis,
-            grain_axis,
-            edge_banding,
-            features: Vec::new(),
-        });
-        id
-    }
-
-    fn connect(&mut self, host: PartId, guest: PartId, joint: Joint) {
-        let id = ConnectionId(self.connections.len() as u32);
-        self.connections.push(Connection {
-            id,
-            host,
-            guest,
-            joint,
-        });
-    }
-
-    fn finish(self) -> Piece {
-        Piece {
-            id: self.id,
-            name: self.name,
-            parts: self.parts,
-            connections: self.connections,
-        }
-    }
 }

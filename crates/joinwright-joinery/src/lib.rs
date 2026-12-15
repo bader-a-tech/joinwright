@@ -19,6 +19,7 @@ use joinwright_core::hardware::{HardwareId, HardwareKind};
 use joinwright_core::part::{Part, PartId};
 use joinwright_core::piece::Piece;
 use joinwright_core::units::Length;
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 /// A feature and the part it belongs to.
@@ -129,15 +130,20 @@ pub enum JoineryError {
         connection: ConnectionId,
         label: String,
     },
+    #[error("connection {}: this build can't drill {joint} joints yet", .connection.0)]
+    NotYetSupported {
+        connection: ConnectionId,
+        joint: &'static str,
+    },
 }
 
 /// Regenerates every part's holes and grooves from the piece's connections. Existing
 /// features are replaced, so compiling twice gives the same piece.
 pub fn compile(piece: &Piece, catalog: &Catalog) -> Result<Piece, JoineryError> {
-    let center = piece.bounds().map(|b| center_of(&b)).unwrap_or(Vec3::ZERO);
+    let centers = group_centers(piece);
     let mut placed = Vec::new();
     for connection in &piece.connections {
-        placed.extend(place(piece, connection, catalog, center)?);
+        placed.extend(place(piece, connection, catalog, &centers)?);
     }
     let mut compiled = piece.clone();
     for part in &mut compiled.parts {
@@ -159,16 +165,79 @@ fn center_of(bounds: &Aabb) -> Vec3 {
     bounds.min + Vec3::new(size.x / 2, size.y / 2, size.z / 2)
 }
 
+/// True for the joints that hold a box together: a carcass or a drawer box, with its
+/// back or bottom and its shelves. Fronts, runners and fittings hang on a box without
+/// making it bigger.
+fn is_structural(joint: &Joint) -> bool {
+    match joint {
+        Joint::CamDowel { .. }
+        | Joint::Confirmat { .. }
+        | Joint::BackGroove
+        | Joint::BackScrews { .. }
+        | Joint::ShelfPins { .. } => true,
+        Joint::Hinge { .. }
+        | Joint::Runner { .. }
+        | Joint::FrontScrews { .. }
+        | Joint::Handle { .. }
+        | Joint::Leg { .. } => false,
+    }
+}
+
+/// The middle of each part's structural group: the parts joined to it, directly or
+/// through others, by the joints that hold a box together, and the middle of the box
+/// around them all. Joinery measures "toward the inside" from here, so a cam housing
+/// or a groove faces the middle of its own box, and adding fronts, a base or a part
+/// outside the box never moves it.
+pub fn group_centers(piece: &Piece) -> BTreeMap<PartId, Vec3> {
+    let index: BTreeMap<PartId, usize> = piece
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, part)| (part.id, i))
+        .collect();
+    let mut parent: Vec<usize> = (0..piece.parts.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for connection in piece.connections.iter().filter(|c| is_structural(&c.joint)) {
+        if let (Some(&a), Some(&b)) = (index.get(&connection.host), index.get(&connection.guest)) {
+            let (a, b) = (root(&mut parent, a), root(&mut parent, b));
+            parent[a.max(b)] = a.min(b);
+        }
+    }
+    let mut bounds: BTreeMap<usize, Aabb> = BTreeMap::new();
+    for (i, part) in piece.parts.iter().enumerate() {
+        bounds
+            .entry(root(&mut parent, i))
+            .and_modify(|b| *b = b.union(&part.bounds))
+            .or_insert(part.bounds);
+    }
+    piece
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, part)| (part.id, center_of(&bounds[&root(&mut parent, i)])))
+        .collect()
+}
+
 fn place(
     piece: &Piece,
     connection: &Connection,
     catalog: &Catalog,
-    center: Vec3,
+    centers: &BTreeMap<PartId, Vec3>,
 ) -> Result<Vec<Placed>, JoineryError> {
     let id = connection.id;
     let missing = || JoineryError::MissingPart { connection: id };
     let host = piece.part(connection.host).ok_or_else(missing)?;
     let guest = piece.part(connection.guest).ok_or_else(missing)?;
+    let center = centers
+        .get(&host.id)
+        .copied()
+        .unwrap_or_else(|| center_of(&host.bounds));
     let rules = &catalog.rules;
     let bad_frame = |problem| JoineryError::BadFrame {
         connection: id,
@@ -242,6 +311,16 @@ fn place(
             })?;
             vec![groove]
         }
+        Joint::Hinge { .. }
+        | Joint::Runner { .. }
+        | Joint::FrontScrews { .. }
+        | Joint::Handle { .. }
+        | Joint::Leg { .. } => {
+            return Err(JoineryError::NotYetSupported {
+                connection: id,
+                joint: connection.joint.name(),
+            });
+        }
     };
     for p in &placed {
         check_feature(id, piece, p, rules)?;
@@ -255,7 +334,7 @@ fn joint<'a>(
     guest: &'a Part,
     frame: JointFrame,
     rules: &'a Rules,
-    piece_center: Vec3,
+    group_center: Vec3,
 ) -> JointContext<'a> {
     JointContext {
         connection,
@@ -263,7 +342,7 @@ fn joint<'a>(
         guest,
         frame,
         rules,
-        piece_center,
+        group_center,
     }
 }
 

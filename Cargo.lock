@@ -600,7 +600,9 @@ name = "joinwright-joinery"
 version = "0.1.0"
 dependencies = [
  "joinwright-core",
+ "joinwright-output",
  "proptest",
+ "serde_json",
  "thiserror",
 ]
 

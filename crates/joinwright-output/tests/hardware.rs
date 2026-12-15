@@ -1,4 +1,7 @@
 use joinwright_core::catalog::Catalog;
+use joinwright_core::connection::{Connection, ConnectionId, Joint};
+use joinwright_core::feature::{Feature, Hole, HoleKind};
+use joinwright_core::geometry::{Direction, Vec3};
 use joinwright_core::hardware::HardwareId;
 use joinwright_core::material::{EdgeBandId, MaterialId};
 use joinwright_core::piece::{Piece, PieceId};
@@ -100,5 +103,114 @@ fn reports_a_hole_for_a_missing_connection() {
             piece: "Bookcase".to_string(),
             connection: 0
         })
+    );
+}
+
+/// Adds a connection and gives it `count` holes of each kind on part `on`.
+fn add_fitting(piece: &mut Piece, on: usize, joint: Joint, holes: &[(HoleKind, usize)]) {
+    let id = ConnectionId(piece.connections.len() as u32);
+    let part = piece.parts[on].id;
+    piece.connections.push(Connection {
+        id,
+        host: part,
+        guest: part,
+        joint,
+    });
+    for &(kind, count) in holes {
+        for _ in 0..count {
+            piece.parts[on].features.push(Feature::Hole(Hole {
+                connection: id,
+                kind,
+                entry: Vec3::mm(0, 0, 0),
+                direction: Direction::PosX,
+                diameter: Length::mm(5),
+                depth: Length::mm(10),
+                through: false,
+            }));
+        }
+    }
+}
+
+#[test]
+fn each_connection_counts_its_own_fittings() {
+    let catalog = Catalog::builtin();
+    let id = HardwareId::new;
+    let mut piece = compiled(bookcase());
+    add_fitting(
+        &mut piece,
+        0,
+        Joint::Hinge {
+            hinge: id("hinge-110"),
+        },
+        &[(HoleKind::HingeCup, 2), (HoleKind::HingePlate, 4)],
+    );
+    add_fitting(
+        &mut piece,
+        0,
+        Joint::Runner {
+            runner: id("runner-ball-500"),
+        },
+        &[(HoleKind::RunnerCarcass, 3), (HoleKind::RunnerBox, 2)],
+    );
+    add_fitting(
+        &mut piece,
+        1,
+        Joint::Runner {
+            runner: id("runner-ball-500"),
+        },
+        &[(HoleKind::RunnerCarcass, 3)],
+    );
+    add_fitting(
+        &mut piece,
+        1,
+        Joint::Runner {
+            runner: id("runner-ball-300"),
+        },
+        &[],
+    );
+    add_fitting(
+        &mut piece,
+        2,
+        Joint::FrontScrews {
+            screw: id("screw-3.5x25"),
+        },
+        &[(HoleKind::ScrewClearance, 3), (HoleKind::ScrewPilot, 3)],
+    );
+    add_fitting(
+        &mut piece,
+        2,
+        Joint::Handle {
+            handle: id("handle-bar-128"),
+        },
+        &[(HoleKind::HandleBolt, 2)],
+    );
+    add_fitting(
+        &mut piece,
+        3,
+        Joint::Leg {
+            leg: id("leg-adjustable-100"),
+        },
+        &[(HoleKind::LegScrew, 4)],
+    );
+    add_fitting(
+        &mut piece,
+        3,
+        Joint::Leg {
+            leg: id("leg-adjustable-100"),
+        },
+        &[(HoleKind::LegScrew, 4)],
+    );
+    let rows = hardware_list(&[piece], &catalog).unwrap();
+    assert_eq!(
+        to_csv(&rows),
+        "hardware,name_key,quantity\n\
+         cam-15,hardware-cam-15,12\n\
+         dowel-8x30,hardware-dowel-8x30,12\n\
+         handle-bar-128,hardware-handle-bar-128,1\n\
+         hinge-110,hardware-hinge-110,2\n\
+         leg-adjustable-100,hardware-leg-adjustable-100,2\n\
+         runner-ball-500,hardware-runner-ball-500,2\n\
+         screw-3.5x25,hardware-screw-3-5x25,3\n\
+         shelf-pin-5,hardware-shelf-pin-5,8\n"
     );
 }

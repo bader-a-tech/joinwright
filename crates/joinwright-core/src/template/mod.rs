@@ -1,5 +1,6 @@
 //! Parametric templates that generate parts and connections.
 
+mod builder;
 mod carcass;
 
 pub use carcass::{BackStyle, CarcassParams, Connector, MAX_SHELVES, TopBottomStyle};
