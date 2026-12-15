@@ -86,10 +86,10 @@
 
 **Files:** `crates/joinwright-mcp/src/tools/freecad.rs`, tests.
 
-- [ ] **Step 1: Tests first** with the fake: each tool in the design's table maps its arguments to the trait call, returns structured JSON plus a short text summary, and maps `CadError` kinds to tool errors with codes `NO_DOCUMENT`, `NO_OBJECT`, `INVALID_ARGUMENTS`, `NOT_POSSIBLE`, `NO_GUI`, `DISABLED`, `FREECAD_FAILED`. `view_image` returns MCP image content (`image/png`, base64). `run_python` is only listed when `JOINWRIGHT_ALLOW_PYTHON=1` was set when the server started (pass it in as a setting so tests don't touch the environment). Argument bounds: lengths finite, positive where they must be, at most 100 m; images 64 to 4096 pixels; profiles 3 to 10000 points; paths absolute.
-- [ ] **Step 2: Implement** the tools with `#[tool]` descriptions written for an agent: say what the tool does, what it returns, which tool usually comes before it, and the units (millimeters, degrees).
-- [ ] **Step 3: Instructions.** Rewrite `INSTRUCTIONS`: Joinwright drives FreeCAD; start with `list_documents`; for furniture use the furniture tools, which build exact parts with every hole; everything is millimeters; each change is one undo step.
-- [ ] **Step 4:** Gates, commit "Give agents the FreeCAD tools".
+- [x] **Step 1: Tests first** with the fake: each tool in the design's table maps its arguments to the trait call, returns structured JSON plus a short text summary, and maps `CadError` kinds to tool errors with codes `NO_DOCUMENT`, `NO_OBJECT`, `INVALID_ARGUMENTS`, `NOT_POSSIBLE`, `NO_GUI`, `DISABLED`, `FREECAD_FAILED`. `view_image` returns MCP image content (`image/png`, base64). `run_python` is only listed when `JOINWRIGHT_ALLOW_PYTHON=1` was set when the server started (pass it in as a setting so tests don't touch the environment). Argument bounds: lengths finite, positive where they must be, at most 100 m; images 64 to 4096 pixels; profiles 3 to 10000 points; paths absolute.
+- [x] **Step 2: Implement** the tools with `#[tool]` descriptions written for an agent: say what the tool does, what it returns, which tool usually comes before it, and the units (millimeters, degrees).
+- [x] **Step 3: Instructions.** Rewrite `INSTRUCTIONS`: Joinwright drives FreeCAD; start with `list_documents`; for furniture use the furniture tools, which build exact parts with every hole; everything is millimeters; each change is one undo step.
+- [x] **Step 4:** Gates, commit "Give agents the FreeCAD tools".
 
 ### Task 4: The real `Cad` inside FreeCAD
 

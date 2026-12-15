@@ -18,6 +18,20 @@ pub(crate) fn structured(value: &impl Serialize) -> CallToolResult {
     CallToolResult::structured(serde_json::to_value(value).expect("tool results always serialize"))
 }
 
+/// A successful result led by a short `summary` for the agent to read, followed by the
+/// same JSON as the structured content for clients that only read text.
+pub(crate) fn summarized(summary: String, value: &impl Serialize) -> CallToolResult {
+    let mut result = structured(value);
+    result.content.insert(0, ContentBlock::text(summary));
+    result
+}
+
+/// An argument that has the right type but is out of bounds, refused before FreeCAD
+/// sees it. `field` is its path in the arguments, such as `shape.length`.
+pub(crate) fn bad_field(field: &str, why: impl std::fmt::Display) -> CallToolResult {
+    coded("INVALID_ARGUMENTS", format!("`{field}` {why}"))
+}
+
 /// A kept change: the piece it added, every part it touched and its warnings, and with
 /// `drawn` what was drawn in FreeCAD. A change that changed nothing has no `drawn`.
 ///
@@ -205,5 +219,35 @@ fn part(part: &Part) -> PartView<'_> {
         size: part.bounds.size(),
         position: part.bounds.min,
         edge_banding: part.edge_banding.keys().copied().collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_freecad_error_kind_has_its_code() {
+        let kinds = [
+            (CadErrorKind::NoDocument, "NO_DOCUMENT"),
+            (CadErrorKind::NoObject, "NO_OBJECT"),
+            (CadErrorKind::InvalidArgument, "INVALID_ARGUMENTS"),
+            (CadErrorKind::NotPossible, "NOT_POSSIBLE"),
+            (CadErrorKind::NoGui, "NO_GUI"),
+            (CadErrorKind::Disabled, "DISABLED"),
+            (CadErrorKind::Failed, "FREECAD_FAILED"),
+        ];
+        for (kind, code) in kinds {
+            let result = cad_error(&CadError::new(kind, "what happened"));
+            assert_eq!(result.is_error, Some(true));
+            let body = result.structured_content.unwrap();
+            assert_eq!(body["code"], code);
+            assert!(
+                body["message"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("what happened")
+            );
+        }
     }
 }

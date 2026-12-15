@@ -22,14 +22,32 @@ use std::sync::Arc;
 
 const CATALOG_URI: &str = "joinwright://catalog";
 
-const INSTRUCTIONS: &str = "Joinwright designs casework (cabinets, bookcases, wardrobes) exactly, in millimeters, as real parts in a FreeCAD document. \
-Every furniture tool except get_catalog takes `document`, the name of an open FreeCAD document; the design is kept in that document and saved with it. \
-Start with get_catalog to see the material, edge band and hardware ids you may use. \
-Add a carcass with add_carcass, then change it with update_carcass using the piece id it returns. \
-Every change is rebuilt and checked; a refused change leaves the document untouched and its error has a code and every problem, so fix those and try again. \
-Each kept change is one step in FreeCAD's undo history. \
-get_design shows every part with its label and size. \
-get_cut_list and get_hardware_list give what to cut and what fittings to buy. export_project returns the project file, and import_project loads one.";
+const INSTRUCTIONS: &str = "Joinwright drives FreeCAD. Start with list_documents: every tool but get_catalog takes `document`, the `name` of an open document from there, or make one with new_document or open one with open_document. \
+Everything is in millimeters, and angles are in degrees. \
+Each change is one step in FreeCAD's undo history, so undo takes back exactly one call, and a refused call changes nothing: its error has a code and says what to fix. \
+For furniture (cabinets, bookcases, wardrobes) use the furniture tools, which build exact boards with every hole and groove and check the design: call get_catalog for the material, edge band and hardware ids, then add_carcass, and change a piece with update_carcass using the piece id it returns. \
+The design is kept in the document and saved with it; get_design shows every part, get_cut_list and get_hardware_list say what to cut and buy, and export_project and import_project move a design between documents. \
+Change furniture only with the furniture tools, never by editing its boards. \
+For anything else use the general tools: create_shape and extrude_profile make solids, boolean, fillet and chamfer shape them, set_placement and set_property change them, and list_objects, get_object and measure read them. \
+export writes STEP, IGES, STL, OBJ or BREP files, save_document saves the document, and view_image shows a picture of the model while FreeCAD has its window open.";
+
+/// What the user allowed when the server started.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// Offer `run_python`, which runs any Python in FreeCAD. Off unless the user set
+    /// `JOINWRIGHT_ALLOW_PYTHON=1`.
+    pub allow_python: bool,
+}
+
+impl Settings {
+    /// The settings the environment asks for: `JOINWRIGHT_ALLOW_PYTHON=1` allows Python,
+    /// and any other value or none leaves it off.
+    pub fn from_env() -> Self {
+        Settings {
+            allow_python: std::env::var("JOINWRIGHT_ALLOW_PYTHON").is_ok_and(|value| value == "1"),
+        }
+    }
+}
 
 /// The server. Clones share one FreeCAD, so every session sees the same documents.
 #[derive(Clone)]
@@ -43,12 +61,21 @@ pub struct JoinwrightServer {
 
 impl JoinwrightServer {
     /// A server that works in the FreeCAD `cad` reaches, building furniture with
-    /// `catalog`.
+    /// `catalog`, with the default settings: no Python.
     pub fn new(catalog: Catalog, cad: CadHandle) -> Self {
+        Self::with_settings(catalog, cad, Settings::default())
+    }
+
+    /// A server with `settings`. `run_python` is listed only when they allow it.
+    pub fn with_settings(catalog: Catalog, cad: CadHandle, settings: Settings) -> Self {
+        let mut tools = Self::furniture_tools() + Self::freecad_tools();
+        if !settings.allow_python {
+            tools.remove_route("run_python");
+        }
         JoinwrightServer {
             cad,
             catalog: Arc::new(catalog),
-            tools: Self::furniture_tools(),
+            tools,
         }
     }
 
@@ -78,15 +105,23 @@ impl JoinwrightServer {
 /// Tool arguments, or why they could not be read. rmcp turns arguments that don't
 /// deserialize into a protocol error, which many clients never show the model; this
 /// keeps the error so the tool can return it as a tool error the model can fix. The
-/// schema is exactly that of `T`.
+/// schema is exactly that of `T`. The error names the field that didn't fit, such as
+/// `shape` or `points[2]`.
 struct Checked<T>(Result<T, String>);
 
 impl<'de, T: DeserializeOwned> Deserialize<'de> for Checked<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer)?;
-        Ok(Checked(
-            serde_json::from_value(value).map_err(|error| error.to_string()),
-        ))
+        Ok(Checked(serde_path_to_error::deserialize(value).map_err(
+            |error: serde_path_to_error::Error<serde_json::Error>| {
+                let path = error.path().to_string();
+                if path == "." {
+                    error.into_inner().to_string()
+                } else {
+                    format!("`{path}`: {}", error.into_inner())
+                }
+            },
+        )))
     }
 }
 

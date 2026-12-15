@@ -42,7 +42,11 @@ pub async fn start() -> Harness {
 
 /// A server on `cad`, and a client connected to it.
 pub async fn start_on(cad: CadHandle) -> Harness {
-    let server = server(cad.clone());
+    serve(server(cad.clone()), cad).await
+}
+
+/// `server`, which works in `cad`, and a client connected to it.
+pub async fn serve(server: JoinwrightServer, cad: CadHandle) -> Harness {
     let (server_io, client_io) = tokio::io::duplex(1 << 20);
     let task = tokio::spawn(async move {
         let running = server.serve(server_io).await.expect("server starts");
@@ -104,6 +108,14 @@ impl Harness {
         self.cad(|cad| cad.redo(DOC))
             .await
             .expect("something to redo");
+    }
+
+    /// The first text block of a result: the short summary for an agent to read.
+    pub fn summary(result: &CallToolResult) -> String {
+        serde_json::to_value(&result.content).unwrap()[0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 
     /// The design `get_design` shows for `DOC`.

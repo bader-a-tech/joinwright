@@ -8,7 +8,7 @@
 use joinwright_cad::CadHandle;
 use joinwright_cad::fake::FakeCad;
 use joinwright_core::catalog::Catalog;
-use joinwright_mcp::JoinwrightServer;
+use joinwright_mcp::{JoinwrightServer, Settings};
 use rmcp::ServiceExt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::process::ExitCode;
@@ -24,7 +24,10 @@ Nothing is saved.
                     such as 127.0.0.1:8765 (the default), [::1]:8765 or
                     localhost:8765, because the server has no authentication.
                     Port 0 picks a free port and prints it.
-  -h, --help        Print this help.";
+  -h, --help        Print this help.
+
+Set JOINWRIGHT_ALLOW_PYTHON=1 to offer the run_python tool, which runs any
+Python in FreeCAD. It is off otherwise.";
 
 /// The default HTTP address.
 const DEFAULT_HTTP: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 8765);
@@ -107,7 +110,11 @@ async fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let server = JoinwrightServer::new(Catalog::builtin(), CadHandle::inline(FakeCad::new()));
+    let server = JoinwrightServer::with_settings(
+        Catalog::builtin(),
+        CadHandle::inline(FakeCad::new()),
+        Settings::from_env(),
+    );
     let outcome = match options.http {
         Some(address) => serve_http(server, address).await,
         None => serve_stdio(server).await,

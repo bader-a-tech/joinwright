@@ -624,6 +624,7 @@ name = "joinwright-mcp"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "joinwright-cad",
  "joinwright-check",
  "joinwright-core",
@@ -634,6 +635,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "tokio",
  "tokio-util",
 ]
